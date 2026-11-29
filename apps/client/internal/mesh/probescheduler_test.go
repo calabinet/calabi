@@ -550,6 +550,209 @@ func testAdaptiveWireGuardBusinessRoundTrip(t *testing.T, relayAvailable bool) {
 	}
 }
 
+func TestProbeSchedulerSameSubnetAndVirtualAdapterOrdering(t *testing.T) {
+	p := &discoProber{
+		pending: make(map[discoTxID]pendingProbe),
+		paths:   make(map[meshproto.DiscoKey]peerPath),
+		learned: make(map[meshproto.DiscoKey]map[netip.AddrPort]time.Time),
+	}
+	s := newProbeScheduler(p, 50)
+	s.localSubnets = func() []netip.Prefix {
+		return []netip.Prefix{
+			netip.MustParsePrefix("192.168.1.0/24"),
+			netip.MustParsePrefix("172.20.224.0/20"),
+		}
+	}
+
+	lan := netip.MustParseAddrPort("192.168.1.18:63291")
+	wsl := netip.MustParseAddrPort("172.25.80.1:63291")
+	docker := netip.MustParseAddrPort("10.0.0.5:63291")
+	pub := netip.MustParseAddrPort("171.223.38.4:22976")
+	key := meshproto.DiscoKey{42}
+	s.update([]Peer{{DiscoKey: key, Endpoints: []netip.AddrPort{pub, wsl, docker, lan}}})
+
+	sp := s.peers[key]
+	if len(sp.candidates) != 4 {
+		t.Fatalf("candidates = %d, want 4", len(sp.candidates))
+	}
+	if sp.candidates[0].ep != lan {
+		t.Fatalf("candidates[0] = %s, want same-subnet LAN %s first (got %v)", sp.candidates[0].ep, lan, sp.candidates)
+	}
+	if sp.candidates[3].ep != pub {
+		t.Fatalf("candidates[3] = %s, want public %s after normal private endpoints (got %v)", sp.candidates[3].ep, pub, sp.candidates)
+	}
+
+	// Many virtual bridges must not hide same-subnet LAN or public endpoints,
+	// nor delay public probing behind dozens of unreachable virtual adapters.
+	many := make([]netip.AddrPort, 0, 63)
+	for i := 1; i <= 60; i++ {
+		many = append(many, netip.MustParseAddrPort(fmt.Sprintf("10.0.0.%d:41641", i)))
+	}
+	pubV6 := netip.MustParseAddrPort("[2001:db8::1]:41641")
+	many = append(many, pub, pubV6, lan)
+	s.update([]Peer{{DiscoKey: key, Endpoints: many}})
+	sp = s.peers[key]
+	if sp.candidates[0].ep != lan {
+		t.Fatalf("with 60 virtual adapters, candidates[0] = %s, want same-subnet LAN %s", sp.candidates[0].ep, lan)
+	}
+	pubIdx, v6Idx := -1, -1
+	for i, c := range sp.candidates {
+		if c.ep == pub {
+			pubIdx = i
+		}
+		if c.ep == pubV6 {
+			v6Idx = i
+		}
+	}
+	if pubIdx < 0 || v6Idx < 0 {
+		t.Fatalf("public endpoints missing: pubIdx=%d v6Idx=%d", pubIdx, v6Idx)
+	}
+	if pubIdx > 1+probePrivateBeforePublicLimit {
+		t.Fatalf("public IPv4 buried at index %d (want <= %d)", pubIdx, 1+probePrivateBeforePublicLimit)
+	}
+}
+
+func TestProbeSchedulerIdleWakeKeepsFormerLANPrimaryFirst(t *testing.T) {
+	p := &discoProber{
+		pending: make(map[discoTxID]pendingProbe),
+		paths:   make(map[meshproto.DiscoKey]peerPath),
+		learned: make(map[meshproto.DiscoKey]map[netip.AddrPort]time.Time),
+	}
+	s := newProbeScheduler(p, 50)
+	s.localSubnets = func() []netip.Prefix {
+		return []netip.Prefix{netip.MustParsePrefix("192.168.1.0/24")}
+	}
+	lan := netip.MustParseAddrPort("192.168.1.18:63291")
+	wsl := netip.MustParseAddrPort("172.25.80.1:63291")
+	pub := netip.MustParseAddrPort("171.223.38.4:22976")
+	key := meshproto.DiscoKey{43}
+	s.update([]Peer{{DiscoKey: key, Endpoints: []netip.AddrPort{pub, wsl, lan}}})
+
+	now := time.Unix(1_700_000_000, 0)
+	sp := s.peers[key]
+	sp.active.Store(now.UnixNano())
+	p.paths[key] = peerPath{ep: lan, confirmed: now, rtt: time.Millisecond, srtt: time.Millisecond, samples: 3}
+	s.send = func(meshproto.DiscoKey, netip.AddrPort) error { return nil }
+	s.step(now)
+	if sp.primary != lan {
+		t.Fatalf("primary = %s, want %s", sp.primary, lan)
+	}
+
+	// Go idle past probeIdle + pathTTL, then wake up with new traffic.
+	wake := now.Add(5 * time.Minute)
+	var probed []netip.AddrPort
+	s.send = func(_ meshproto.DiscoKey, ep netip.AddrPort) error {
+		probed = append(probed, ep)
+		return nil
+	}
+	sp.active.Store(wake.UnixNano())
+	s.step(wake)
+	if len(probed) != 1 || probed[0] != lan {
+		t.Fatalf("first probe after idle wake = %v, want [%s] (not public hairpin)", probed, lan)
+	}
+}
+
+func TestProbeSchedulerFastPrivateRetryWhileOnPublicPath(t *testing.T) {
+	p := &discoProber{
+		pending: make(map[discoTxID]pendingProbe),
+		paths:   make(map[meshproto.DiscoKey]peerPath),
+		learned: make(map[meshproto.DiscoKey]map[netip.AddrPort]time.Time),
+	}
+	s := newProbeScheduler(p, 50)
+	s.localSubnets = func() []netip.Prefix {
+		return []netip.Prefix{netip.MustParsePrefix("192.168.1.0/24")}
+	}
+	lan := netip.MustParseAddrPort("192.168.1.18:63291")
+	pub := netip.MustParseAddrPort("171.223.38.4:22976")
+	key := meshproto.DiscoKey{44}
+	s.update([]Peer{{DiscoKey: key, Endpoints: []netip.AddrPort{lan, pub}}})
+
+	now := time.Unix(1_700_000_000, 0)
+	sp := s.peers[key]
+	sp.active.Store(now.UnixNano())
+	p.paths[key] = peerPath{ep: pub, confirmed: now, rtt: 9 * time.Millisecond, srtt: 9 * time.Millisecond, samples: 1}
+
+	var lanProbes []time.Time
+	s.send = func(_ meshproto.DiscoKey, ep netip.AddrPort) error {
+		if ep == lan {
+			lanProbes = append(lanProbes, now)
+		}
+		if ep == pub {
+			p.mu.Lock()
+			p.paths[key] = peerPath{ep: pub, confirmed: now, rtt: 9 * time.Millisecond, srtt: 9 * time.Millisecond, samples: 2}
+			p.mu.Unlock()
+		}
+		return nil
+	}
+	start := now
+	for ; now.Sub(start) <= 15*time.Second; now = now.Add(100 * time.Millisecond) {
+		sp.active.Store(now.UnixNano())
+		s.step(now)
+	}
+	if len(lanProbes) < 3 {
+		t.Fatalf("LAN candidate probed only %d times in 15s while on public path (%v); want >=3 quick retries before 1m backoff", len(lanProbes), lanProbes)
+	}
+}
+
+func TestProbeSchedulerCallMeMaybePreservesLANPriority(t *testing.T) {
+	p := &discoProber{
+		pending: make(map[discoTxID]pendingProbe),
+		paths:   make(map[meshproto.DiscoKey]peerPath),
+		learned: make(map[meshproto.DiscoKey]map[netip.AddrPort]time.Time),
+	}
+	s := newProbeScheduler(p, 50)
+	s.localSubnets = func() []netip.Prefix {
+		return []netip.Prefix{netip.MustParsePrefix("192.168.1.0/24")}
+	}
+	lan := netip.MustParseAddrPort("192.168.1.18:63291")
+	oldPub := netip.MustParseAddrPort("171.223.38.4:21000")
+	newPub := netip.MustParseAddrPort("171.223.38.4:22976")
+	key := meshproto.DiscoKey{45}
+	s.update([]Peer{{DiscoKey: key, Endpoints: []netip.AddrPort{lan, oldPub}}})
+
+	now := time.Unix(1_700_000_000, 0)
+	s.handleCallMeMaybeAt(key, []netip.AddrPort{newPub, lan}, now)
+
+	sp := s.peers[key]
+	if len(sp.candidates) != 3 {
+		t.Fatalf("candidates = %d, want 3 (%v)", len(sp.candidates), sp.candidates)
+	}
+	if sp.candidates[0].ep != lan {
+		t.Fatalf("candidates[0] = %s, want LAN %s ahead of CallMeMaybe public %s", sp.candidates[0].ep, lan, newPub)
+	}
+	if sp.candidates[1].ep != newPub || sp.candidates[2].ep != oldPub {
+		t.Fatalf("public order = [%s, %s], want fresh %s ahead of stale %s", sp.candidates[1].ep, sp.candidates[2].ep, newPub, oldPub)
+	}
+
+	// SetAdvertisedEndpoints must keep public endpoints within the 16-slot wire
+	// cap while emitting normal LAN addresses ahead of public.
+	discoKey, _ := GenerateDiscoKey()
+	ms := &magicSock{disco: discoKey}
+	var all []netip.AddrPort
+	for i := 1; i <= 25; i++ {
+		all = append(all, netip.MustParseAddrPort(fmt.Sprintf("192.168.1.%d:41641", i)))
+	}
+	all = append(all, newPub)
+	ms.SetAdvertisedEndpoints(all)
+	got := ms.AdvertisedEndpoints()
+	if len(got) != callMeMaybeMaxEndpoints {
+		t.Fatalf("AdvertisedEndpoints len = %d, want %d", len(got), callMeMaybeMaxEndpoints)
+	}
+	if !got[0].Addr().IsPrivate() {
+		t.Fatalf("AdvertisedEndpoints[0] = %s, want private LAN first", got[0])
+	}
+	pubFound := false
+	for _, ep := range got {
+		if ep == newPub {
+			pubFound = true
+			break
+		}
+	}
+	if !pubFound {
+		t.Fatalf("AdvertisedEndpoints dropped public endpoint %s: %v", newPub, got)
+	}
+}
+
 func BenchmarkProbeSchedulerObserve(b *testing.B) {
 	s, peers := schedulerFixture(1000)
 	addr := netip.MustParseAddr("100.64.0.2")

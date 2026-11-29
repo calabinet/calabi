@@ -198,9 +198,12 @@ func (m *magicSock) setPingHandler(h func(meshproto.DiscoKey, netip.AddrPort)) {
 	m.mu.Unlock()
 }
 
-// SetAdvertisedEndpoints caches the node's latest candidate endpoints (with
-// public/reflexive endpoints ordered first) so relay-borne CallMeMaybe frames
-// can include them without blocking on STUN or interface enumeration.
+// SetAdvertisedEndpoints caches the node's latest candidate endpoints so
+// relay-borne CallMeMaybe frames can include them without blocking on STUN or
+// interface enumeration. Public endpoints are reserved first so many virtual
+// private adapters cannot truncate them past callMeMaybeMaxEndpoints, while up
+// to probePrivateBeforePublicLimit private endpoints are emitted first so
+// same-LAN peers try direct LAN paths before hairpinned public endpoints.
 func (m *magicSock) SetAdvertisedEndpoints(eps []netip.AddrPort) {
 	public := make([]netip.AddrPort, 0, len(eps))
 	private := make([]netip.AddrPort, 0, len(eps))
@@ -220,26 +223,25 @@ func (m *magicSock) SetAdvertisedEndpoints(eps []netip.AddrPort) {
 			private = append(private, ep)
 		}
 	}
-	ordered := make([]netip.AddrPort, 0, min(len(public)+len(private), callMeMaybeMaxEndpoints))
-	for _, ep := range public {
-		if len(ordered) == callMeMaybeMaxEndpoints {
-			break
-		}
-		ordered = append(ordered, ep)
+	if len(public) > callMeMaybeMaxEndpoints {
+		public = public[:callMeMaybeMaxEndpoints]
 	}
-	for _, ep := range private {
-		if len(ordered) == callMeMaybeMaxEndpoints {
-			break
-		}
-		ordered = append(ordered, ep)
+	maxPriv := callMeMaybeMaxEndpoints - len(public)
+	if len(private) > maxPriv {
+		private = private[:maxPriv]
 	}
+	frontPriv := min(len(private), probePrivateBeforePublicLimit)
+	ordered := make([]netip.AddrPort, 0, len(public)+len(private))
+	ordered = append(ordered, private[:frontPriv]...)
+	ordered = append(ordered, public...)
+	ordered = append(ordered, private[frontPriv:]...)
 	m.mu.Lock()
 	m.advertised = ordered
 	m.mu.Unlock()
 }
 
 // AdvertisedEndpoints returns a copy of the node's most recently cached
-// candidate endpoints (public first).
+// candidate endpoints.
 func (m *magicSock) AdvertisedEndpoints() []netip.AddrPort {
 	m.mu.Lock()
 	defer m.mu.Unlock()

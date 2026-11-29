@@ -10,12 +10,14 @@ build manifest that ties them to a source commit are on the
 This file starts at 1.8.0. Earlier releases have their artifacts and
 verification instructions on the releases page, but no written changelog.
 
-## 2.11.0 — 2026-11-28
+## 2.11.0 — 2026-11-29
 
 ### Mesh and diagnostics
 
 - **Added:** Relay-assisted synchronization of peer hole-punching probes. Active peers can exchange encrypted discovery triggers through their existing relay to recover a direct connection sooner. Upgrade both peers to use synchronized probing; no coordinator or relay upgrade is required.
 - **Changed:** Active peers respond promptly to authenticated discovery probes while waiting for a direct path, with bounded retries and cooldowns.
+- **Fixed:** Same-network devices prioritize reachable local endpoints and resist switching to an external hairpin route after a single latency spike.
+- **Added:** Device details show the active connection path and transport address, distinguishing local and external direct connections and displaying relay latency when applicable.
 - **Fixed:** NAT diagnostics isolate mapping and filtering probes and validate response sources, preventing earlier probes from opening the very mappings being measured.
 - **Fixed:** NAT diagnostics distinguish different external routes and retain confirmed UDP reachability when RFC 5780 support is incomplete.
 

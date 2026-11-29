@@ -50,7 +50,15 @@ function Get-CalabiCacheFiles([string]$Root) {
 function Remove-CalabiCacheFile($File, [string]$Root) {
     Assert-CalabiBuildIdle
     $path=Assert-CalabiCachePath $File.FullName $Root
-    Remove-Item -LiteralPath $path -Force -ErrorAction Stop
+    # -Force normalizes attributes even for ordinary files, requiring
+    # FILE_WRITE_ATTRIBUTES on old administrator-owned cache entries. Windows
+    # also permits deletion via DELETE_CHILD on the managed parent directory;
+    # use that right without requesting unrelated attribute changes.
+    if ($File.Attributes -band [IO.FileAttributes]::ReadOnly) {
+        Remove-Item -LiteralPath $path -Force -ErrorAction Stop
+    } else {
+        [IO.File]::Delete($path)
+    }
 }
 
 function Invoke-CalabiCacheMaintenance($Paths, $Policy) {
@@ -76,14 +84,23 @@ function Invoke-CalabiCacheMaintenance($Paths, $Policy) {
             ($kind -ne 'Go' -or $_.Name -match '^[0-9a-f]{64}-d$') -and
             ($urgent -or $_.LastWriteTimeUtc -lt $recent)
         } | Sort-Object LastWriteTimeUtc)
+        $denied=0
         foreach ($file in $candidates) {
             if ($urgent) {
                 if ((Get-CalabiFreeBytes $Paths.Base) -ge ($Policy.RecoveryFreeGiB*1GB) -and $bytes -le $limit) { break }
             } elseif ($bytes -le $limit) { break }
-            Remove-CalabiCacheFile $file $root
+            try { Remove-CalabiCacheFile $file $root }
+            catch [UnauthorizedAccessException] {
+                # Mixed-privilege builds can leave genuinely undeletable files.
+                # Retain them, keep their bytes in the budget, and enforce the
+                # unchanged free-space floor below. Never change their ACLs.
+                $denied++
+                continue
+            }
             $bytes-=$file.Length
         }
-        if ($bytes -gt $limit) { Write-Warning "$kind cache exceeds soft limit; recent entries retained. It will be checked before the next build." }
+        if ($denied) { Write-Warning "$kind cache retained $denied inaccessible entries; permissions were not changed." }
+        if ($bytes -gt $limit) { Write-Warning "$kind cache exceeds soft limit; recent or inaccessible entries retained. It will be checked before the next build." }
         if ($urgent -and (Get-CalabiFreeBytes $Paths.Base) -ge ($Policy.RecoveryFreeGiB*1GB)) { $urgent=$false }
     }
     $free=Get-CalabiFreeBytes $Paths.Base

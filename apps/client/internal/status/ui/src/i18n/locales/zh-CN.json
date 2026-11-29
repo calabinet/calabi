@@ -1222,7 +1222,11 @@
       "address": "访问地址",
       "unavailable": "此设备当前不在对端列表中",
       "exitDevice": "出口设备",
-      "noSubnets": "暂无可访问子网"
+      "noSubnets": "暂无可访问子网",
+      "connectionPath": "连接路径",
+      "connectionAddress": "连接地址",
+      "pathScopeLan": "内网",
+      "pathScopePublic": "公网"
     }
   },
   "selfHosted": {

@@ -1222,7 +1222,11 @@
       "address": "存取位址",
       "unavailable": "此裝置目前不在對端清單中",
       "exitDevice": "出口裝置",
-      "noSubnets": "暫無可存取子網"
+      "noSubnets": "暫無可存取子網",
+      "connectionPath": "連線路徑",
+      "connectionAddress": "連線位址",
+      "pathScopeLan": "內網",
+      "pathScopePublic": "公網"
     }
   },
   "selfHosted": {

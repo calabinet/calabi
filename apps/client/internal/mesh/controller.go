@@ -305,12 +305,20 @@ func (c *Controller) Run(ctx context.Context) error {
 			prober = newDiscoProber(ms, c.Logger)
 			// Adaptive discovery needs the real, authenticated inner-packet hook.
 			// Legacy mode is a session-level rollback, including WG keepalives.
-			if _, ok := c.Datapath.(*WGDatapath); ok && c.timing().DiscoProbe > 0 && os.Getenv("CALABI_MESH_LEGACY_PROBING") != "1" {
+			if wg, ok := c.Datapath.(*WGDatapath); ok && c.timing().DiscoProbe > 0 && os.Getenv("CALABI_MESH_LEGACY_PROBING") != "1" {
 				rate := c.timing().ProbeRate
 				if rate <= 0 {
 					rate = 50
 				}
 				prober.scheduler = newProbeScheduler(prober, rate)
+				ifname := wg.ifname
+				prober.scheduler.localSubnets = func() []netip.Prefix {
+					subnets, err := localDirectSubnets(ifname)
+					if err != nil {
+						return nil
+					}
+					return subnets
+				}
 			}
 			go prober.run(ctx, c.timing().DiscoProbe, c.peers)
 			// Hand the socket + prober to the datapath, so WireGuard traffic can

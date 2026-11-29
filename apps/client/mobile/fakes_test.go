@@ -142,6 +142,12 @@ func (f *fakeBFF) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, b)
+	case "GET /v1/client-release":
+		if !authed {
+			reply(http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+			return
+		}
+		reply(http.StatusOK, map[string]string{"product": r.URL.Query().Get("product"), "latest": "3.9.0"})
 	case "GET /v1/mesh/enrollment":
 		if !authed {
 			reply(http.StatusUnauthorized, map[string]string{"error": "unauthorized"})

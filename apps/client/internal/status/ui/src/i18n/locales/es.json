@@ -1222,7 +1222,11 @@
       "address": "Dirección de acceso",
       "unavailable": "Este dispositivo ya no está en la lista de pares",
       "exitDevice": "Dispositivo de salida",
-      "noSubnets": "No hay subredes accesibles"
+      "noSubnets": "No hay subredes accesibles",
+      "connectionPath": "Ruta de conexión",
+      "connectionAddress": "Dirección de conexión",
+      "pathScopeLan": "LAN",
+      "pathScopePublic": "Pública"
     }
   },
   "selfHosted": {

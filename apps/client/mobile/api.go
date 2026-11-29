@@ -40,6 +40,7 @@ func (c *Core) routes() http.Handler {
 	mux.HandleFunc("POST /v1/selfhosted/join", c.handleJoin)
 	mux.HandleFunc("POST /v1/selfhosted/trust", c.handleTrust)
 	mux.HandleFunc("GET /v1/me", c.onPlatform(c.proxyTo("/v1/account/me"), jsonBody(`{"role":""}`)))
+	mux.HandleFunc("GET /v1/client-release", c.onPlatform(c.proxyTo("/v1/client-release"), jsonBody(`{}`)))
 	mux.HandleFunc("GET /v1/orgs", c.onPlatform(c.proxyTo("/v1/orgs"), jsonBody(`{"items":[]}`)))
 	mux.HandleFunc("POST /v1/orgs/switch", c.onPlatform(c.handleOrgSwitch, notOnSelfHosted))
 	mux.HandleFunc("GET /v1/mesh/nodes", c.onPlatform(c.proxyTo("/v1/mesh/nodes"), c.handleSelfHostedNodes))

@@ -182,3 +182,13 @@ func TestTunnelAccessGoesToThatTunnelOnly(t *testing.T) {
 		t.Fatalf("tunnel list = %d %v", code, body)
 	}
 }
+
+func TestClientReleaseProxiesQuery(t *testing.T) {
+	c := newTestCore(t, &fakeBFF{}, &fakePlatform{})
+	signIn(t, c)
+
+	code, body := call(t, c, "GET", "/v1/client-release?product=android", "")
+	if code != http.StatusOK || body["product"] != "android" || body["latest"] != "3.9.0" {
+		t.Fatalf("GET /v1/client-release = %d %v", code, body)
+	}
+}

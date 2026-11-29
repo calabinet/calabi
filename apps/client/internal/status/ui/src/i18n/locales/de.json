@@ -1222,7 +1222,11 @@
       "address": "Zugriffsadresse",
       "unavailable": "Dieses Gerät ist nicht mehr in der Gegenstellenliste",
       "exitDevice": "Ausgangsgerät",
-      "noSubnets": "Keine erreichbaren Subnetze"
+      "noSubnets": "Keine erreichbaren Subnetze",
+      "connectionPath": "Verbindungspfad",
+      "connectionAddress": "Verbindungsadresse",
+      "pathScopeLan": "LAN",
+      "pathScopePublic": "Öffentlich"
     }
   },
   "selfHosted": {

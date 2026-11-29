@@ -60,6 +60,18 @@ const pathSticky = 2 * probeInterval
 const pathFasterRatio = 2
 const pathFasterFloor = 3 * time.Millisecond
 
+// Asymmetric hysteresis between private (LAN) and public endpoints:
+// idle router hairpin RTT can be 1-12ms (close to Wi-Fi LAN's 2-10ms), yet
+// throughput under load differs by orders of magnitude. When currently on a
+// public endpoint, prefer a reachable private endpoint as long as its RTT is
+// comparable (within privatePreferSlack). Conversely, leaving a live private
+// path for a public one requires the private path to have settled (at least 2
+// confirmations, ignoring single Wi-Fi cold-wake spikes) and stay substantially
+// slower (by at least privateToPublicFloor). The gap between the two thresholds
+// makes oscillation impossible.
+const privatePreferSlack = 5 * time.Millisecond
+const privateToPublicFloor = 30 * time.Millisecond
+
 // pendingTTL caps how long an unanswered ping stays pending before it's reaped.
 const pendingTTL = 10 * time.Second
 
@@ -112,16 +124,62 @@ type peerPath struct {
 	ep        netip.AddrPort
 	confirmed time.Time
 	// rtt is how long the pong that last confirmed this endpoint took to come
-	// back. Refreshed every probe round (the path we're on is probed like any
-	// other), so a path that degrades is compared at its current cost, not the
-	// one it had when it was adopted.
-	rtt time.Duration
+	// back (reported to the UI). srtt smooths out single-probe OS/Wi-Fi spikes
+	// so one jittery pong never kicks a LAN path onto a hairpinned public IP.
+	rtt     time.Duration
+	srtt    time.Duration
+	samples int
+}
+
+func (pp peerPath) effectiveRTT() time.Duration {
+	if pp.srtt > 0 {
+		return pp.srtt
+	}
+	return pp.rtt
+}
+
+func smoothRTT(prev, sample time.Duration) time.Duration {
+	if prev <= 0 {
+		return sample
+	}
+	return (prev*3 + sample) / 4
 }
 
 // quicker reports whether a sibling endpoint answered fast enough to justify
 // moving traffic off the path already carrying it. See pathFasterRatio.
 func quicker(candidate, incumbent time.Duration) bool {
 	return candidate*pathFasterRatio < incumbent && incumbent-candidate >= pathFasterFloor
+}
+
+// shouldSwitchPath decides whether a working sibling endpoint should replace a
+// still-live incumbent path, returning the log reason key when switching.
+func shouldSwitchPath(candidate netip.AddrPort, candRTT time.Duration, prev peerPath) (bool, string) {
+	incRTT := prev.effectiveRTT()
+	candPriv := candidate.Addr().IsPrivate()
+	incPriv := prev.ep.Addr().IsPrivate()
+	switch {
+	case candPriv && !incPriv:
+		if quicker(candRTT, incRTT) {
+			return true, "was_rtt"
+		}
+		if candRTT <= incRTT+privatePreferSlack {
+			return true, "prefer_lan_over_rtt"
+		}
+		return false, ""
+	case !candPriv && incPriv:
+		if prev.samples < 2 {
+			return false, ""
+		}
+		if candRTT*pathFasterRatio < incRTT && incRTT-candRTT >= privateToPublicFloor {
+			return true, "was_rtt"
+		}
+		return false, ""
+	default:
+		if quicker(candRTT, incRTT) {
+			return true, "was_rtt"
+		}
+		return false, ""
+	}
 }
 
 func newDiscoProber(ms *magicSock, logger *slog.Logger) *discoProber {
@@ -162,35 +220,40 @@ func (p *discoProber) onPong(peer meshproto.DiscoKey, tx discoTxID, _ netip.Addr
 	prev, had := p.paths[peer]
 	switch {
 	case !had:
-		p.paths[peer] = peerPath{ep: pp.ep, confirmed: now, rtt: rtt}
+		p.paths[peer] = peerPath{ep: pp.ep, confirmed: now, rtt: rtt, srtt: rtt, samples: 1}
 		found = p.onFound
 		if p.logger != nil {
 			p.logger.Info("mesh direct path found", "peer_disco", peer.String(),
 				"endpoint", pp.ep.String(), "rtt", rtt.Round(time.Microsecond).String())
 		}
 	case prev.ep == pp.ep:
-		// The path we're on answered again: refresh it (and its cost), say nothing.
-		p.paths[peer] = peerPath{ep: pp.ep, confirmed: now, rtt: rtt}
+		// The path we're on answered again: refresh it (and its smoothed cost), say nothing.
+		p.paths[peer] = peerPath{
+			ep:        pp.ep,
+			confirmed: now,
+			rtt:       rtt,
+			srtt:      smoothRTT(prev.effectiveRTT(), rtt),
+			samples:   prev.samples + 1,
+		}
 	case now.Sub(prev.confirmed) > pathSticky:
 		// The path we're on has gone quiet for longer than a couple of probe
 		// rounds while this sibling answers — move before bestPath expires the
 		// peer to the relay. Liveness beats speed here: any working path is
 		// better than dropping to the relay.
 		p.adopt(peer, pp.ep, rtt, prev, now, "quiet_for", now.Sub(prev.confirmed).Round(time.Second).String())
-	case quicker(rtt, prev.rtt):
-		// Both answer, but this one is in a different league — the LAN path
-		// against the hairpinned public one, most often. Move.
-		p.adopt(peer, pp.ep, rtt, prev, now, "was_rtt", prev.rtt.Round(time.Microsecond).String())
 	default:
-		// A sibling endpoint works too, and is no quicker in any way that
-		// matters. Keep the one already carrying traffic rather than churn.
+		if ok, whyKey := shouldSwitchPath(pp.ep, rtt, prev); ok {
+			// Either this sibling is dramatically faster, or it is a reachable
+			// private (LAN) path replacing a hairpinned public one. Move.
+			p.adopt(peer, pp.ep, rtt, prev, now, whyKey, prev.effectiveRTT().Round(time.Microsecond).String())
+		}
 	}
 }
 
 // adopt moves the peer onto ep and logs why. Callers hold p.mu.
 func (p *discoProber) adopt(peer meshproto.DiscoKey, ep netip.AddrPort, rtt time.Duration,
 	prev peerPath, now time.Time, whyKey, whyVal string) {
-	p.paths[peer] = peerPath{ep: ep, confirmed: now, rtt: rtt}
+	p.paths[peer] = peerPath{ep: ep, confirmed: now, rtt: rtt, srtt: rtt, samples: 1}
 	if p.logger != nil {
 		p.logger.Info("mesh direct path changed", "peer_disco", peer.String(),
 			"endpoint", ep.String(), "rtt", rtt.Round(time.Microsecond).String(),

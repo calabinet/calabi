@@ -1222,7 +1222,11 @@
       "address": "Indirizzo di accesso",
       "unavailable": "Questo dispositivo non è più nell’elenco dei peer",
       "exitDevice": "Dispositivo di uscita",
-      "noSubnets": "Nessuna sottorete accessibile"
+      "noSubnets": "Nessuna sottorete accessibile",
+      "connectionPath": "Percorso di connessione",
+      "connectionAddress": "Indirizzo di connessione",
+      "pathScopeLan": "LAN",
+      "pathScopePublic": "Pubblico"
     }
   },
   "selfHosted": {

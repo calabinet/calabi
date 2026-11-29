@@ -12,12 +12,13 @@ import (
 )
 
 const (
-	probeIdle               = time.Minute
-	probeCandidateLimit     = 32
-	probeAdvertisedLimit    = 24 // leave room for authenticated NAT source learning
-	callMeMaybeInitialDelay = time.Second
-	callMeMaybeRecvCooldown = 10 * time.Second
-	pingBoostCooldown       = 10 * time.Second
+	probeIdle                     = time.Minute
+	probeCandidateLimit           = 32
+	probeAdvertisedLimit          = 24 // leave room for authenticated NAT source learning
+	probePrivateBeforePublicLimit = 4  // try normal LAN adapters before public, without stalling behind 20+ virtual bridges
+	callMeMaybeInitialDelay       = time.Second
+	callMeMaybeRecvCooldown       = 10 * time.Second
+	pingBoostCooldown             = 10 * time.Second
 )
 
 // probeScheduler owns periodic discovery. Only authenticated, decrypted inner
@@ -68,6 +69,8 @@ type probeScheduler struct {
 	send         func(meshproto.DiscoKey, netip.AddrPort) error
 	sendSync     func(meshproto.DiscoKey, []netip.AddrPort) error
 	ownEndpoints func() []netip.AddrPort
+	localSubnets func() []netip.Prefix
+	subnets      []netip.Prefix
 }
 
 type scheduledPeer struct {
@@ -157,8 +160,13 @@ func (s *probeScheduler) signal() {
 // update changes candidates without restarting unchanged peers or trusting stale
 // paths. In particular, grant refreshes and endpoint ordering are not events.
 func (s *probeScheduler) update(peers []Peer) {
+	var subnets []netip.Prefix
+	if s.localSubnets != nil {
+		subnets = s.localSubnets()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.subnets = subnets
 	keep := make(map[meshproto.DiscoKey]bool, len(peers))
 	for _, peer := range peers {
 		key := peer.DiscoKey
@@ -167,7 +175,7 @@ func (s *probeScheduler) update(peers []Peer) {
 		}
 		keep[key] = true
 		sp := s.peer(key)
-		eps := boundedProbeEndpoints(peer.Endpoints)
+		eps := boundedProbeEndpoints(peer.Endpoints, subnets)
 		next := make([]probeCandidate, 0, min(len(eps), probeCandidateLimit))
 		for _, ep := range eps {
 			if !ep.IsValid() || (len(next) > 0 && next[len(next)-1].ep == ep) {
@@ -236,45 +244,152 @@ func (s *probeScheduler) update(peers []Peer) {
 	s.signal()
 }
 
-// Preserve both LAN and public families even on hosts with many virtual
-// adapters. Merely taking the first private-first 32 addresses could omit the
-// only public NAT endpoint, and leave no slot for a learned symmetric-NAT port.
-func boundedProbeEndpoints(input []netip.AddrPort) []netip.AddrPort {
-	eps := append([]netip.AddrPort(nil), input...)
+func inAnyPrefix(addr netip.Addr, prefixes []netip.Prefix) bool {
+	if !addr.IsValid() || len(prefixes) == 0 {
+		return false
+	}
+	addr = addr.Unmap()
+	for _, p := range prefixes {
+		if p.IsValid() && p.Contains(addr) {
+			return true
+		}
+	}
+	return false
+}
+
+func sortEndpointsByFamily(eps []netip.AddrPort) {
 	sort.Slice(eps, func(i, j int) bool {
-		if eps[i].Addr().IsPrivate() != eps[j].Addr().IsPrivate() {
-			return eps[i].Addr().IsPrivate()
+		if eps[i].Addr().Is6() != eps[j].Addr().Is6() {
+			return !eps[i].Addr().Is6()
 		}
 		return eps[i].Compare(eps[j]) < 0
 	})
-	out := make([]netip.AddrPort, 0, min(len(eps), probeAdvertisedLimit))
-	seen := map[netip.AddrPort]bool{}
-	classes := map[int]bool{}
-	appendEndpoint := func(ep netip.AddrPort) {
-		if ep.IsValid() && !seen[ep] && len(out) < probeAdvertisedLimit {
-			out = append(out, ep)
-			seen[ep] = true
-		}
-	}
-	for _, ep := range eps {
-		if !ep.IsValid() {
+}
+
+// Preserve both LAN and public families even on hosts with many virtual
+// adapters, while ordering same-subnet and normal private LAN endpoints ahead
+// of public endpoints so same-LAN peers do not probe hairpinned public IPs first.
+func boundedProbeEndpoints(input []netip.AddrPort, localSubnets []netip.Prefix) []netip.AddrPort {
+	seen := make(map[netip.AddrPort]bool, len(input))
+	var sameSubnet, otherPriv, public []netip.AddrPort
+	for _, ep := range input {
+		if !ep.IsValid() || ep.Port() == 0 {
 			continue
 		}
-		class := 0
-		if ep.Addr().Is6() {
-			class += 1
+		ep = netip.AddrPortFrom(ep.Addr().Unmap(), ep.Port())
+		if seen[ep] {
+			continue
 		}
-		if !ep.Addr().IsPrivate() {
-			class += 2
-		}
-		if !classes[class] {
-			appendEndpoint(ep)
-			classes[class] = true
+		seen[ep] = true
+		switch {
+		case !ep.Addr().IsPrivate():
+			public = append(public, ep)
+		case inAnyPrefix(ep.Addr(), localSubnets):
+			sameSubnet = append(sameSubnet, ep)
+		default:
+			otherPriv = append(otherPriv, ep)
 		}
 	}
-	for _, ep := range eps {
-		appendEndpoint(ep)
+	sortEndpointsByFamily(sameSubnet)
+	sortEndpointsByFamily(otherPriv)
+	sortEndpointsByFamily(public)
+
+	selected := make(map[netip.AddrPort]bool, min(len(seen), probeAdvertisedLimit))
+	var selSame, selOther, selPub []netip.AddrPort
+	total := 0
+	add := func(ep netip.AddrPort, dst *[]netip.AddrPort) {
+		if total >= probeAdvertisedLimit || selected[ep] {
+			return
+		}
+		selected[ep] = true
+		*dst = append(*dst, ep)
+		total++
 	}
+	addFirstByFamily := func(src []netip.AddrPort, dst *[]netip.AddrPort) {
+		var hasV4, hasV6 bool
+		for _, ep := range src {
+			if ep.Addr().Is6() {
+				if !hasV6 {
+					add(ep, dst)
+					hasV6 = true
+				}
+			} else if !hasV4 {
+				add(ep, dst)
+				hasV4 = true
+			}
+		}
+	}
+
+	// 1. Reserve quota so virtual adapters can never hide same-subnet LAN or
+	//    public IPv4/IPv6 endpoints.
+	sameReserve := min(len(sameSubnet), max(0, probeAdvertisedLimit-4))
+	for _, ep := range sameSubnet[:sameReserve] {
+		add(ep, &selSame)
+	}
+	addFirstByFamily(public, &selPub)
+	addFirstByFamily(otherPriv, &selOther)
+
+	// 2. Fill remaining budget up to probeAdvertisedLimit.
+	for _, ep := range sameSubnet {
+		add(ep, &selSame)
+	}
+	for _, ep := range public {
+		add(ep, &selPub)
+	}
+	for _, ep := range otherPriv {
+		add(ep, &selOther)
+	}
+
+	// 3. Emit in probe priority order: same-subnet LAN first, then up to
+	//    probePrivateBeforePublicLimit other private endpoints, then public,
+	//    then any overflow private adapters.
+	sortEndpointsByFamily(selSame)
+	sortEndpointsByFamily(selOther)
+	sortEndpointsByFamily(selPub)
+	frontOther := min(len(selOther), probePrivateBeforePublicLimit)
+	out := make([]netip.AddrPort, 0, total)
+	out = append(out, selSame...)
+	out = append(out, selOther[:frontOther]...)
+	out = append(out, selPub...)
+	out = append(out, selOther[frontOther:]...)
+	return out
+}
+
+func mergeCallMeMaybeCandidates(existing, added []probeCandidate, localSubnets []netip.Prefix) []probeCandidate {
+	var addSame, addOther, addPub []probeCandidate
+	for _, c := range added {
+		switch {
+		case !c.ep.Addr().IsPrivate():
+			addPub = append(addPub, c)
+		case inAnyPrefix(c.ep.Addr(), localSubnets):
+			addSame = append(addSame, c)
+		default:
+			addOther = append(addOther, c)
+		}
+	}
+	var exSame, exOther, exPub []probeCandidate
+	for _, c := range existing {
+		switch {
+		case !c.ep.Addr().IsPrivate():
+			exPub = append(exPub, c)
+		case inAnyPrefix(c.ep.Addr(), localSubnets):
+			exSame = append(exSame, c)
+		default:
+			exOther = append(exOther, c)
+		}
+	}
+	other := make([]probeCandidate, 0, len(addOther)+len(exOther))
+	other = append(other, addOther...)
+	other = append(other, exOther...)
+	frontOther := min(len(other), probePrivateBeforePublicLimit)
+
+	out := make([]probeCandidate, 0, len(existing)+len(added))
+	out = append(out, addSame...)
+	out = append(out, exSame...)
+	out = append(out, other[:frontOther]...)
+	out = append(out, addPub...)
+	out = append(out, exPub...)
+	out = append(out, other[frontOther:]...)
 	return out
 }
 
@@ -511,7 +626,7 @@ func (s *probeScheduler) handleCallMeMaybeAt(key meshproto.DiscoKey, eps []netip
 		}
 		s.p.mu.Unlock()
 		if len(prepended) > 0 {
-			sp.candidates = append(prepended, sp.candidates...)
+			sp.candidates = mergeCallMeMaybeCandidates(sp.candidates, prepended, s.subnets)
 		}
 	}
 	for i := range sp.candidates {
@@ -658,7 +773,9 @@ func (s *probeScheduler) step(now time.Time) {
 			} else if sp.primary.IsValid() {
 				for i := range sp.candidates {
 					if sp.candidates[i].ep == sp.primary {
-						sp.candidates[i].next = now
+						// Use zero time (not now) so the former primary is never ranked
+						// behind idle-reset candidates whose next is time.Time{}.
+						sp.candidates[i].next = time.Time{}
 						sp.candidates[i].attempt = 0
 						sp.candidates[i].queuedAt = now
 					}
@@ -761,7 +878,7 @@ func (s *probeScheduler) step(now time.Time) {
 				backoff := []time.Duration{time.Second, 2 * time.Second, 5 * time.Second, 15 * time.Second, 30 * time.Second, time.Minute, 5 * time.Minute}
 				i := min(c.attempt, len(backoff)-1)
 				delay := backoff[i]
-				if valid {
+				if valid && (path.Addr().IsPrivate() || !c.ep.Addr().IsPrivate() || c.attempt >= 3) {
 					delay = time.Minute
 				}
 				// Deterministic per-peer, per-attempt jitter avoids aligned fleet-wide

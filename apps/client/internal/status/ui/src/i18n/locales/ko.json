@@ -1222,7 +1222,11 @@
       "address": "접속 주소",
       "unavailable": "이 장치는 현재 피어 목록에 없습니다",
       "exitDevice": "출구 장치",
-      "noSubnets": "접근 가능한 서브넷이 없습니다"
+      "noSubnets": "접근 가능한 서브넷이 없습니다",
+      "connectionPath": "연결 경로",
+      "connectionAddress": "연결 주소",
+      "pathScopeLan": "LAN",
+      "pathScopePublic": "공인"
     }
   },
   "selfHosted": {

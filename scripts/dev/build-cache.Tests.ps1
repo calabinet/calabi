@@ -34,6 +34,51 @@ try {
     Check 'insufficient free space blocks build even after cleanup' $blocked
     Check 'outside source/release sentinel preserved' ((Get-Content -LiteralPath $sentinel) -eq 'release sentinel')
     $script:free=100GB
+    # Reproduce a cache entry with read-only file ACL but a writable parent.
+    # Only this synthetic fixture's ACL is changed, and it is restored on failure.
+    $aclFixture=Entry $paths.Go (('e'*64)+'-d') 80
+    $originalAcl=Get-Acl -LiteralPath $aclFixture
+    $restrictedAcl=Get-Acl -LiteralPath $aclFixture
+    $restrictedAcl.SetAccessRuleProtection($true,$false)
+    $identity=[Security.Principal.WindowsIdentity]::GetCurrent().User
+    $restrictedAcl.SetAccessRule([Security.AccessControl.FileSystemAccessRule]::new($identity,'ReadAndExecute','Allow'))
+    try {
+        Set-Acl -LiteralPath $aclFixture -AclObject $restrictedAcl
+        $attributeBlocked=$false
+        try {Remove-Item -LiteralPath $aclFixture -Force -ErrorAction Stop}catch{$attributeBlocked=$true}
+        Check 'fixture reproduces PowerShell forced-deletion attribute denial' $attributeBlocked
+        Remove-CalabiCacheFile (Get-Item -LiteralPath $aclFixture) $paths.Go
+        Check 'managed parent delete right works without changing file attributes' (-not(Test-Path -LiteralPath $aclFixture))
+    } finally {
+        if(Test-Path -LiteralPath $aclFixture){Set-Acl -LiteralPath $aclFixture -AclObject $originalAcl}
+    }
+    $lockedParent=Join-Path $paths.Go 'restricted-owner'
+    $lockedFile=Entry $lockedParent (('f'*64)+'-d') 80
+    try {
+        foreach($lockedPath in @($lockedFile,$lockedParent)) {
+            $acl=Get-Acl -LiteralPath $lockedPath
+            $acl.SetAccessRuleProtection($true,$false)
+            $acl.SetAccessRule([Security.AccessControl.FileSystemAccessRule]::new($identity,'ReadAndExecute','Allow'))
+            Set-Acl -LiteralPath $lockedPath -AclObject $acl
+        }
+        Invoke-CalabiCacheMaintenance $paths $policy -WarningAction SilentlyContinue
+        Check 'inaccessible cache retained without changing ACL when free space suffices' (Test-Path -LiteralPath $lockedFile)
+        $script:free=0;$blocked=$false
+        try {Invoke-CalabiCacheMaintenance $paths $policy -WarningAction SilentlyContinue}catch{$blocked=$true}
+        Check 'inaccessible entries cannot bypass minimum free-space floor' ($blocked -and (Test-Path -LiteralPath $lockedFile))
+    } finally {
+        # Restore deletion rights on these two synthetic entries before teardown.
+        # Set-Acl with inherited-only saved rules does not reliably re-enable
+        # inheritance after SetAccessRuleProtection on Windows PowerShell.
+        $fixtureOwner=[Security.Principal.WindowsIdentity]::GetCurrent().Name
+        foreach($lockedPath in @($lockedParent,$lockedFile)) {
+            & icacls $lockedPath /grant ($fixtureOwner+':F') | Out-Null
+            if($LASTEXITCODE -ne 0){throw 'Could not restore synthetic fixture permissions'}
+        }
+        Remove-Item -LiteralPath $lockedFile
+        [IO.Directory]::Delete($lockedParent)
+        $script:free=100GB
+    }
     $script:pressureFile=Entry $paths.Temp 'abandoned-build.tmp' 0
     function Get-CalabiFreeBytes([string]$Path) { if(Test-Path -LiteralPath $script:pressureFile){10GB}else{21GB} }
     Invoke-CalabiCacheMaintenance $paths $policy

@@ -1222,7 +1222,11 @@
       "address": "Endereço de acesso",
       "unavailable": "Este dispositivo não está mais na lista de pares",
       "exitDevice": "Dispositivo de saída",
-      "noSubnets": "Nenhuma sub-rede acessível"
+      "noSubnets": "Nenhuma sub-rede acessível",
+      "connectionPath": "Caminho de conexão",
+      "connectionAddress": "Endereço de conexão",
+      "pathScopeLan": "LAN",
+      "pathScopePublic": "Público"
     }
   },
   "selfHosted": {

@@ -1222,7 +1222,11 @@
       "address": "Access address",
       "unavailable": "This device is no longer in the peer list",
       "exitDevice": "Exit device",
-      "noSubnets": "No accessible subnets"
+      "noSubnets": "No accessible subnets",
+      "connectionPath": "Connection path",
+      "connectionAddress": "Connection address",
+      "pathScopeLan": "LAN",
+      "pathScopePublic": "Public"
     }
   },
   "selfHosted": {

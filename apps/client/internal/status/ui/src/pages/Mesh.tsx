@@ -100,6 +100,36 @@ function fmtRtt(micros: number): string {
   return ms < 10 ? `${ms.toFixed(1)} ms` : `${Math.round(ms)} ms`;
 }
 
+// Classifies a transport endpoint ("ip:port" or "[ipv6]:port") as private LAN
+// (RFC 1918 / IPv6 ULA) vs public, or null when blank or a hostname.
+function isPrivateEndpoint(endpoint?: string): boolean | null {
+  const raw = (endpoint || "").trim();
+  if (!raw) return null;
+  let host: string;
+  if (raw.startsWith("[")) {
+    const end = raw.indexOf("]");
+    if (end <= 1) return null;
+    host = raw.slice(1, end);
+  } else {
+    const colons = raw.split(":").length - 1;
+    host = colons === 1 ? raw.slice(0, raw.indexOf(":")) : raw;
+  }
+  host = host.split("%")[0];
+  if (!host) return null;
+  if (host.includes(":")) {
+    if (!/^[0-9a-fA-F:]+$/.test(host)) return null;
+    if (host.startsWith("::")) return false;
+    const first = Number.parseInt(host.slice(0, host.indexOf(":")), 16);
+    if (Number.isNaN(first)) return null;
+    return first >= 0xfc00 && first <= 0xfdff;
+  }
+  const parts = host.split(".");
+  if (parts.length !== 4) return null;
+  const octets = parts.map((p) => (/^\d+$/.test(p) ? Number(p) : -1));
+  if (octets.some((v) => v < 0 || v > 255)) return null;
+  return octets[0] === 10 || (octets[0] === 172 && octets[1] >= 16 && octets[1] <= 31) || (octets[0] === 192 && octets[1] === 168);
+}
+
 function fmtBytes(n: number): string {
   if (!n) return "0 B";
   const units = ["B", "KB", "MB", "GB", "TB"];
@@ -848,7 +878,38 @@ export default function Mesh() {
           <Descriptions bordered size="small" column={1} items={[
             { key: "overlay", label: t("mesh.peerDetails.overlay"), children: <Text copyable>{peerAddresses(connectionPeer.allowed_ips).overlay || "—"}</Text> },
             { key: "key", label: t("files.deviceKey"), children: <Text copyable className="mesh-key">{connectionPeer.public_key}</Text> },
-            ...columns.filter(column => ["path", "handshake", "traffic"].includes(column.key)).map(column => ({ key: column.key, label: column.title, children: column.render(("dataIndex" in column ? connectionPeer[column.dataIndex as keyof MeshPeer] : undefined) as never, connectionPeer) })),
+            {
+              key: "path",
+              label: t("mesh.peerDetails.connectionPath"),
+              children: (() => {
+                if (presenceOf(connectionPeer) === "offline") return <Text type="secondary">—</Text>;
+                const direct = connectionPeer.path === "direct";
+                const scope = direct ? isPrivateEndpoint(connectionPeer.endpoint) : null;
+                const rtt = direct
+                  ? (connectionPeer.rtt_micros ? fmtRtt(connectionPeer.rtt_micros) : "")
+                  : (connectionPeer.relay_rtt_micros ? fmtRtt(connectionPeer.relay_rtt_micros) : "");
+                const owner = direct ? null : relayOwner(connectionPeer.relay_region);
+                const kind = relayOwnerKind(owner, standalone);
+                const base = direct
+                  ? t("mesh.pathDirect")
+                  : kind
+                    ? t(kind === "self" ? "mesh.pathRelaySelf" : "mesh.pathRelayPlatform")
+                    : t("mesh.pathRelay");
+                const parts = [base];
+                if (scope === true) parts.push(t("mesh.peerDetails.pathScopeLan"));
+                else if (scope === false) parts.push(t("mesh.peerDetails.pathScopePublic"));
+                if (rtt) parts.push(rtt);
+                return <Tag color={direct ? "green" : "default"}>{parts.join(" · ")}</Tag>;
+              })(),
+            },
+            {
+              key: "endpoint",
+              label: t("mesh.peerDetails.connectionAddress"),
+              children: presenceOf(connectionPeer) === "offline" || !connectionPeer.endpoint
+                ? <Text type="secondary">—</Text>
+                : <Text code copyable>{connectionPeer.endpoint}</Text>,
+            },
+            ...columns.filter(column => ["handshake", "traffic"].includes(column.key)).map(column => ({ key: column.key, label: column.title, children: column.render(("dataIndex" in column ? connectionPeer[column.dataIndex as keyof MeshPeer] : undefined) as never, connectionPeer) })),
           ]} />
           <section><Title level={5}>{t("mesh.colAllowed")}</Title><Table size="small" pagination={false} rowKey="prefix" dataSource={[...peerAddresses(connectionPeer.allowed_ips).routes, ...peerAddresses(connectionPeer.allowed_ips).exits].map(prefix => ({ prefix }))} columns={[
             { title: t("mesh.colAllowed"), dataIndex: "prefix", render: prefix => <Text code copyable>{prefix}</Text> },

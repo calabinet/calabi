@@ -1222,7 +1222,11 @@
       "address": "アクセス先",
       "unavailable": "このデバイスは現在ピア一覧にありません",
       "exitDevice": "出口デバイス",
-      "noSubnets": "アクセス可能なサブネットはありません"
+      "noSubnets": "アクセス可能なサブネットはありません",
+      "connectionPath": "接続経路",
+      "connectionAddress": "接続アドレス",
+      "pathScopeLan": "LAN",
+      "pathScopePublic": "パブリック"
     }
   },
   "selfHosted": {

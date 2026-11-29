@@ -264,3 +264,112 @@ func TestDiscoProberTakesASlowerPathWhenTheQuickOneGoesQuiet(t *testing.T) {
 		t.Fatalf("path = %s, want %s — a slow path beats no path", got, slow)
 	}
 }
+
+// Idle router hairpin RTT (e.g. 1-10ms) can be close to Wi-Fi LAN RTT (4-10ms)
+// while real throughput differs by orders of magnitude. When currently on a
+// public endpoint, a working private LAN endpoint with comparable RTT must take
+// over even if it is not 2x faster, while a genuinely slow private tunnel must
+// not replace a fast direct public path.
+func TestDiscoProberPrefersLANOverFastHairpin(t *testing.T) {
+	lan := netip.MustParseAddrPort("192.168.1.18:63291")
+	hairpin := netip.MustParseAddrPort("171.223.38.4:22976")
+	slowVPN := netip.MustParseAddrPort("10.8.0.4:41641")
+
+	t.Run("lan 5ms beats hairpin 9ms", func(t *testing.T) {
+		key, _ := GenerateDiscoKey()
+		peer := key.Public()
+		p, _ := newLoggedProber(t)
+
+		p.onPong(peer, seedProbeRTT(p, peer, hairpin, 1, 9*time.Millisecond), hairpin)
+		p.onPong(peer, seedProbeRTT(p, peer, lan, 2, 5*time.Millisecond), lan)
+
+		if got, _ := p.bestPath(peer); got != lan {
+			t.Fatalf("path = %s, want LAN %s over hairpinned public %s", got, lan, hairpin)
+		}
+	})
+
+	t.Run("lan 4ms beats fast 829us hairpin within slack", func(t *testing.T) {
+		key, _ := GenerateDiscoKey()
+		peer := key.Public()
+		p, _ := newLoggedProber(t)
+
+		p.onPong(peer, seedProbeRTT(p, peer, hairpin, 1, 829*time.Microsecond), hairpin)
+		p.onPong(peer, seedProbeRTT(p, peer, lan, 2, 4*time.Millisecond), lan)
+
+		if got, _ := p.bestPath(peer); got != lan {
+			t.Fatalf("path = %s, want LAN %s over hairpinned public %s", got, lan, hairpin)
+		}
+	})
+
+	t.Run("slow private vpn does not steal fast public path", func(t *testing.T) {
+		key, _ := GenerateDiscoKey()
+		peer := key.Public()
+		p, _ := newLoggedProber(t)
+
+		p.onPong(peer, seedProbeRTT(p, peer, hairpin, 1, 10*time.Millisecond), hairpin)
+		p.onPong(peer, seedProbeRTT(p, peer, slowVPN, 2, 80*time.Millisecond), slowVPN)
+
+		if got, _ := p.bestPath(peer); got != hairpin {
+			t.Fatalf("path = %s, want fast public %s over slow private tunnel %s", got, hairpin, slowVPN)
+		}
+	})
+}
+
+// A Wi-Fi cold-wake first packet (60-116ms) or a single scheduling jitter spike
+// on an established LAN path must never hand traffic over to a hairpinned
+// public IP. Only a sustained, dramatically slower private path moves to public,
+// and once moved it must not oscillate back.
+func TestDiscoProberDoesNotLeaveLANOnWiFiWakeupOrSingleSpike(t *testing.T) {
+	lan := netip.MustParseAddrPort("192.168.1.20:47906")
+	hairpin := netip.MustParseAddrPort("171.223.38.4:22976")
+
+	t.Run("cold wifi wake spike stays on lan", func(t *testing.T) {
+		key, _ := GenerateDiscoKey()
+		peer := key.Public()
+		p, _ := newLoggedProber(t)
+
+		p.onPong(peer, seedProbeRTT(p, peer, lan, 1, 76*time.Millisecond), lan)
+		p.onPong(peer, seedProbeRTT(p, peer, hairpin, 2, 15*time.Millisecond), hairpin)
+
+		if got, _ := p.bestPath(peer); got != lan {
+			t.Fatalf("path = %s, want LAN %s (first-sample Wi-Fi wake must not switch to hairpin)", got, lan)
+		}
+	})
+
+	t.Run("single jitter spike on established lan stays on lan", func(t *testing.T) {
+		key, _ := GenerateDiscoKey()
+		peer := key.Public()
+		p, _ := newLoggedProber(t)
+
+		p.onPong(peer, seedProbeRTT(p, peer, lan, 1, 1*time.Millisecond), lan)
+		p.onPong(peer, seedProbeRTT(p, peer, lan, 2, 1*time.Millisecond), lan)
+		p.onPong(peer, seedProbeRTT(p, peer, lan, 3, 1*time.Millisecond), lan)
+		p.onPong(peer, seedProbeRTT(p, peer, lan, 4, 40*time.Millisecond), lan)
+		p.onPong(peer, seedProbeRTT(p, peer, hairpin, 5, 829*time.Microsecond), hairpin)
+
+		if got, _ := p.bestPath(peer); got != lan {
+			t.Fatalf("path = %s, want LAN %s (single jitter spike must not switch to hairpin)", got, lan)
+		}
+	})
+
+	t.Run("sustained slow private vpn moves to fast public without oscillating", func(t *testing.T) {
+		key, _ := GenerateDiscoKey()
+		peer := key.Public()
+		slowVPN := netip.MustParseAddrPort("10.8.0.4:41641")
+		pub := netip.MustParseAddrPort("203.0.113.10:41641")
+		p, _ := newLoggedProber(t)
+
+		p.onPong(peer, seedProbeRTT(p, peer, slowVPN, 1, 120*time.Millisecond), slowVPN)
+		p.onPong(peer, seedProbeRTT(p, peer, slowVPN, 2, 120*time.Millisecond), slowVPN)
+		p.onPong(peer, seedProbeRTT(p, peer, pub, 3, 15*time.Millisecond), pub)
+
+		if got, _ := p.bestPath(peer); got != pub {
+			t.Fatalf("path = %s, want fast public %s over sustained 120ms private tunnel", got, pub)
+		}
+		// Subsequent slow VPN pong must not pull traffic back off public.
+		p.onPong(peer, seedProbeRTT(p, peer, slowVPN, 4, 120*time.Millisecond), slowVPN)
+		if got, _ := p.bestPath(peer); got != pub {
+			t.Fatalf("path oscillated back to slow private %s", got)
+		}
+	})
+}
