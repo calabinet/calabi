@@ -12,62 +12,81 @@ import (
 )
 
 const (
-	probeIdle            = time.Minute
-	probeCandidateLimit  = 32
-	probeAdvertisedLimit = 24 // leave room for authenticated NAT source learning
+	probeIdle               = time.Minute
+	probeCandidateLimit     = 32
+	probeAdvertisedLimit    = 24 // leave room for authenticated NAT source learning
+	callMeMaybeInitialDelay = time.Second
+	callMeMaybeRecvCooldown = 10 * time.Second
+	pingBoostCooldown       = 10 * time.Second
 )
 
 // probeScheduler owns periodic discovery. Only authenticated, decrypted inner
 // packets (and local outbound packets) extend activity; transport keepalives do
 // not. The forwarding path uses an immutable route table and atomic timestamps.
 type probeScheduler struct {
-	p            *discoProber
-	mu           sync.Mutex
-	peers        map[meshproto.DiscoKey]*scheduledPeer
-	order        []meshproto.DiscoKey
-	cursor       int
-	lowCursor    int
-	rate         float64
-	burst        float64
-	tokens       float64
-	refill       time.Time
-	highTokens   float64
-	lowTokens    float64
-	wake         chan struct{}
-	routes       atomic.Pointer[probeRoutes]
-	sent         atomic.Uint64
-	failed       atomic.Uint64
-	limited      atomic.Uint64
-	highSent     atomic.Uint64
-	lowSent      atomic.Uint64
-	maxWaitNs    atomic.Uint64
-	retries      atomic.Uint64
-	timeouts     atomic.Uint64
-	confirmed    atomic.Uint64
-	runs         atomic.Uint64
-	paused       atomic.Bool
-	replyCursor  int
-	replyPending int
-	replyTokens  float64
-	replyRefill  time.Time
-	replyStats   probeReplyStats
-	reply        func(meshproto.DiscoKey, discoTxID, netip.AddrPort) error
+	p               *discoProber
+	mu              sync.Mutex
+	peers           map[meshproto.DiscoKey]*scheduledPeer
+	order           []meshproto.DiscoKey
+	cursor          int
+	lowCursor       int
+	syncCursor      int
+	rate            float64
+	burst           float64
+	tokens          float64
+	refill          time.Time
+	highTokens      float64
+	lowTokens       float64
+	syncRate        float64
+	syncBurst       float64
+	syncTokens      float64
+	syncRefill      time.Time
+	syncMaxInterval time.Duration
+	wake            chan struct{}
+	routes          atomic.Pointer[probeRoutes]
+	sent            atomic.Uint64
+	failed          atomic.Uint64
+	limited         atomic.Uint64
+	highSent        atomic.Uint64
+	lowSent         atomic.Uint64
+	maxWaitNs       atomic.Uint64
+	retries         atomic.Uint64
+	timeouts        atomic.Uint64
+	confirmed       atomic.Uint64
+	runs            atomic.Uint64
+	syncSent        atomic.Uint64
+	syncRecv        atomic.Uint64
+	syncLimited     atomic.Uint64
+	paused          atomic.Bool
+	replyCursor     int
+	replyPending    int
+	replyTokens     float64
+	replyRefill     time.Time
+	replyStats      probeReplyStats
+	reply           func(meshproto.DiscoKey, discoTxID, netip.AddrPort) error
 	// send is replaced only by deterministic tests, before the scheduler runs.
-	send func(meshproto.DiscoKey, netip.AddrPort) error
+	send         func(meshproto.DiscoKey, netip.AddrPort) error
+	sendSync     func(meshproto.DiscoKey, []netip.AddrPort) error
+	ownEndpoints func() []netip.AddrPort
 }
 
 type scheduledPeer struct {
-	key         meshproto.DiscoKey
-	active      atomic.Int64
-	candidates  []probeCandidate
-	lastSend    time.Time
-	lastActive  time.Time
-	remoteUntil time.Time
-	remoteNext  time.Time
-	primary     netip.AddrPort
-	replies     []queuedProbeReply
-	replyTokens float64
-	replyRefill time.Time
+	key           meshproto.DiscoKey
+	active        atomic.Int64
+	candidates    []probeCandidate
+	lastSend      time.Time
+	lastActive    time.Time
+	remoteUntil   time.Time
+	remoteNext    time.Time
+	pingBoostNext time.Time
+	syncSince     time.Time
+	syncNext      time.Time
+	syncAttempt   int
+	syncRecvNext  time.Time
+	primary       netip.AddrPort
+	replies       []queuedProbeReply
+	replyTokens   float64
+	replyRefill   time.Time
 }
 
 type probeCandidate struct {
@@ -86,17 +105,46 @@ type probeRoutes struct {
 
 func newProbeScheduler(p *discoProber, rate int) *probeScheduler {
 	burst := 10
+	syncRate := 10.0
+	syncBurst := 5.0
+	syncMax := time.Minute
 	if rate <= 20 {
 		burst = 5
+		syncRate = 5.0
+		syncBurst = 3.0
+		syncMax = 2 * time.Minute
 	}
-	s := &probeScheduler{p: p, peers: make(map[meshproto.DiscoKey]*scheduledPeer), rate: float64(rate), burst: float64(burst), tokens: float64(burst), wake: make(chan struct{}, 1)}
+	s := &probeScheduler{
+		p:               p,
+		peers:           make(map[meshproto.DiscoKey]*scheduledPeer),
+		rate:            float64(rate),
+		burst:           float64(burst),
+		tokens:          float64(burst),
+		syncRate:        syncRate,
+		syncBurst:       syncBurst,
+		syncTokens:      syncBurst,
+		syncMaxInterval: syncMax,
+		wake:            make(chan struct{}, 1),
+	}
 	s.send = p.sendProbe
 	s.reply = func(key meshproto.DiscoKey, tx discoTxID, from netip.AddrPort) error {
 		return p.ms.sendDisco(from, key, discoMessage{Type: discoPong, Tx: tx, Src: from})
 	}
+	if p != nil && p.ms != nil {
+		s.ownEndpoints = p.ms.AdvertisedEndpoints
+	}
 	s.highTokens = s.burst * .8
 	s.lowTokens = s.burst * .2
 	return s
+}
+
+func (s *probeScheduler) setSyncSender(fn func(meshproto.DiscoKey, []netip.AddrPort) error) {
+	s.mu.Lock()
+	s.sendSync = fn
+	s.mu.Unlock()
+	if fn != nil {
+		s.signal()
+	}
 }
 
 func (s *probeScheduler) signal() {
@@ -310,6 +358,11 @@ func (s *probeScheduler) reset() {
 		sp.replies = nil
 		sp.remoteUntil = time.Time{}
 		sp.remoteNext = time.Time{}
+		sp.pingBoostNext = time.Time{}
+		sp.syncSince = time.Time{}
+		sp.syncNext = time.Time{}
+		sp.syncAttempt = 0
+		sp.syncRecvNext = time.Time{}
 		for i := range sp.candidates {
 			sp.candidates[i].next = time.Time{}
 			sp.candidates[i].attempt = 0
@@ -326,18 +379,58 @@ func (s *probeScheduler) reset() {
 }
 
 // A known peer's authenticated ping may be its first handshake attempt while
-// the relay is unavailable. Give the reverse path a short discovery window,
-// once per minute. Pings and pongs never extend genuine business activity.
-func (s *probeScheduler) request(key meshproto.DiscoKey) { s.requestAt(key, time.Now()) }
+// the relay is unavailable, or a breakthrough from an active peer whose NAT
+// pinhole just opened. Idle peers get a bounded 5s reverse discovery window
+// once per minute; active relayed peers immediately boost probing back to the
+// observed source address (subject to pingBoostCooldown). Pings never extend
+// genuine business activity.
+func (s *probeScheduler) request(key meshproto.DiscoKey, from netip.AddrPort) {
+	s.requestFromAt(key, from, time.Now())
+}
 
 func (s *probeScheduler) requestAt(key meshproto.DiscoKey, now time.Time) {
+	s.requestFromAt(key, netip.AddrPort{}, now)
+}
+
+func (s *probeScheduler) requestFromAt(key meshproto.DiscoKey, from netip.AddrPort, now time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	sp := s.peers[key]
-	if sp == nil || now.Before(sp.remoteNext) {
+	if sp == nil || s.paused.Load() {
 		return
 	}
-	if stamp := sp.active.Load(); stamp != 0 && now.Sub(time.Unix(0, stamp)) <= probeIdle {
+	stamp := sp.active.Load()
+	business := stamp != 0 && now.Sub(time.Unix(0, stamp)) <= probeIdle
+	if business {
+		if !from.IsValid() || now.Before(sp.pingBoostNext) {
+			return
+		}
+		s.p.mu.Lock()
+		pathState, valid := s.p.paths[key]
+		valid = valid && now.Sub(pathState.confirmed) <= pathTTL
+		s.p.mu.Unlock()
+		if valid {
+			return
+		}
+		sp.pingBoostNext = now.Add(pingBoostCooldown)
+		from = netip.AddrPortFrom(from.Addr().Unmap(), from.Port())
+		boosted := false
+		for i := range sp.candidates {
+			if sp.candidates[i].ep == from {
+				sp.candidates[i].next = time.Time{}
+				sp.candidates[i].attempt = 0
+				sp.candidates[i].queuedAt = time.Time{}
+				boosted = true
+				break
+			}
+		}
+		if !boosted && len(sp.candidates) < probeCandidateLimit {
+			sp.candidates = append(sp.candidates, probeCandidate{ep: from, learned: true})
+		}
+		s.signal()
+		return
+	}
+	if now.Before(sp.remoteNext) {
 		return
 	}
 	sp.remoteUntil = now.Add(5 * time.Second)
@@ -348,6 +441,161 @@ func (s *probeScheduler) requestAt(key meshproto.DiscoKey, now time.Time) {
 		sp.candidates[i].queuedAt = time.Time{}
 	}
 	s.signal()
+}
+
+// handleCallMeMaybe aligns this node's UDP hole-punching window with a peer's
+// relay-borne CallMeMaybe trigger. Subject to per-peer cooldown to prevent
+// bidirectional storms; never extends genuine business activity.
+func (s *probeScheduler) handleCallMeMaybe(key meshproto.DiscoKey, eps []netip.AddrPort) {
+	s.handleCallMeMaybeAt(key, eps, time.Now())
+}
+
+func (s *probeScheduler) handleCallMeMaybeAt(key meshproto.DiscoKey, eps []netip.AddrPort, now time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.paused.Load() {
+		s.syncLimited.Add(1)
+		return
+	}
+	sp := s.peers[key]
+	if sp == nil || now.Before(sp.syncRecvNext) {
+		s.syncLimited.Add(1)
+		return
+	}
+	s.syncRecv.Add(1)
+	sp.syncRecvNext = now.Add(callMeMaybeRecvCooldown)
+	// Suppress an immediate redundant CallMeMaybe back to the same peer.
+	if sp.syncNext.Before(sp.syncRecvNext) {
+		sp.syncNext = sp.syncRecvNext
+	}
+	stamp := sp.active.Load()
+	business := stamp != 0 && now.Sub(time.Unix(0, stamp)) <= probeIdle
+	if !business {
+		until := now.Add(5 * time.Second)
+		if sp.remoteUntil.Before(until) {
+			sp.remoteUntil = until
+		}
+	}
+	if len(eps) > 0 {
+		s.p.mu.Lock()
+		m := s.p.learned[key]
+		var prepended []probeCandidate
+		for _, ep := range eps {
+			if !ep.IsValid() || ep.Port() == 0 {
+				continue
+			}
+			ep = netip.AddrPortFrom(ep.Addr().Unmap(), ep.Port())
+			exists := false
+			for _, c := range sp.candidates {
+				if c.ep == ep {
+					exists = true
+					break
+				}
+			}
+			for _, c := range prepended {
+				if c.ep == ep {
+					exists = true
+					break
+				}
+			}
+			if !exists && len(sp.candidates)+len(prepended) < probeCandidateLimit {
+				if m == nil {
+					m = make(map[netip.AddrPort]time.Time)
+					s.p.learned[key] = m
+				}
+				if _, ok := m[ep]; ok || len(m) < probeCandidateLimit {
+					m[ep] = now
+					prepended = append(prepended, probeCandidate{ep: ep, learned: true})
+				}
+			}
+		}
+		s.p.mu.Unlock()
+		if len(prepended) > 0 {
+			sp.candidates = append(prepended, sp.candidates...)
+		}
+	}
+	for i := range sp.candidates {
+		sp.candidates[i].next = time.Time{}
+		sp.candidates[i].attempt = 0
+		sp.candidates[i].queuedAt = time.Time{}
+	}
+	s.signal()
+}
+
+// maybeSendSync sends bounded relay-borne CallMeMaybe triggers for active
+// peers that are still on the relay, so both ends open NAT3 pinholes in the
+// same round-trip instead of drifting asynchronously across 5-minute backoffs.
+// Caller holds s.mu.
+func (s *probeScheduler) maybeSendSync(now time.Time) {
+	if s.sendSync == nil {
+		return
+	}
+	if s.syncRefill.IsZero() {
+		s.syncRefill = now
+	}
+	elapsed := max(0, now.Sub(s.syncRefill).Seconds())
+	s.syncTokens = min(s.syncBurst, s.syncTokens+elapsed*s.syncRate)
+	s.syncRefill = now
+
+	for n := 0; n < len(s.order); n++ {
+		if s.syncCursor >= len(s.order) {
+			s.syncCursor = 0
+		}
+		sp := s.peers[s.order[s.syncCursor]]
+		s.syncCursor++
+
+		stamp := sp.active.Load()
+		business := stamp != 0 && now.Sub(time.Unix(0, stamp)) <= probeIdle
+		s.p.mu.Lock()
+		pathState, valid := s.p.paths[sp.key]
+		valid = valid && now.Sub(pathState.confirmed) <= pathTTL
+		s.p.mu.Unlock()
+
+		if !business || valid {
+			sp.syncSince = time.Time{}
+			sp.syncNext = time.Time{}
+			sp.syncAttempt = 0
+			continue
+		}
+		if sp.syncSince.IsZero() {
+			sp.syncSince = now
+			sp.syncNext = now.Add(callMeMaybeInitialDelay)
+			sp.syncAttempt = 0
+			continue
+		}
+		if now.Before(sp.syncNext) {
+			continue
+		}
+		if s.syncTokens < 1 {
+			s.syncLimited.Add(1)
+			s.syncCursor--
+			break
+		}
+		s.syncTokens--
+		var eps []netip.AddrPort
+		if s.ownEndpoints != nil {
+			eps = s.ownEndpoints()
+		}
+		if err := s.sendSync(sp.key, eps); err == nil {
+			s.syncSent.Add(1)
+		}
+		// Reset our own candidate backoff in lockstep with the peer receiving
+		// CallMeMaybe so both sides send fresh probes in the same NAT window.
+		for i := range sp.candidates {
+			sp.candidates[i].next = time.Time{}
+			sp.candidates[i].attempt = 0
+			sp.candidates[i].queuedAt = time.Time{}
+		}
+		syncBackoff := []time.Duration{5 * time.Second, 15 * time.Second, 30 * time.Second, time.Minute, 2 * time.Minute}
+		delay := syncBackoff[min(sp.syncAttempt, len(syncBackoff)-1)]
+		if s.syncMaxInterval > 0 && delay > s.syncMaxInterval {
+			delay = s.syncMaxInterval
+		}
+		slot := int((uint32(sp.key[0])+uint32(sp.key[1])*7+uint32(sp.syncAttempt)*13)%21) - 10
+		jitter := time.Duration(slot) * delay / 100
+		sp.syncNext = now.Add(delay + jitter)
+		sp.syncAttempt++
+	}
 }
 
 // step is shared by the real clock loop and deterministic capacity tests.
@@ -361,6 +609,7 @@ func (s *probeScheduler) step(now time.Time) {
 		return
 	}
 	s.drainPongs(now)
+	s.maybeSendSync(now)
 	if s.refill.IsZero() {
 		s.refill = now
 	}
@@ -515,8 +764,10 @@ func (s *probeScheduler) step(now time.Time) {
 				if valid {
 					delay = time.Minute
 				}
-				// Deterministic per-peer jitter avoids aligned fleet-wide retries.
-				jitter := time.Duration(int(sp.key[0])%21-10) * delay / 100
+				// Deterministic per-peer, per-attempt jitter avoids aligned fleet-wide
+				// retries while breaking fixed beat frequencies between NAT3 peers.
+				slot := int((uint32(sp.key[0])+uint32(sp.key[1])*7+uint32(c.attempt)*13)%21) - 10
+				jitter := time.Duration(slot) * delay / 100
 				c.next = now.Add(delay + jitter)
 				c.attempt++
 			}
@@ -591,11 +842,22 @@ func (s *probeScheduler) nextDelay(now time.Time) time.Duration {
 			choose(at)
 		}
 		stamp := sp.active.Load()
-		if (stamp == 0 || now.Sub(time.Unix(0, stamp)) > probeIdle) && !now.Before(sp.remoteUntil) {
+		business := stamp != 0 && now.Sub(time.Unix(0, stamp)) <= probeIdle
+		if !business && !now.Before(sp.remoteUntil) {
 			continue
 		}
 		path, valid := s.p.paths[sp.key]
 		valid = valid && now.Sub(path.confirmed) <= pathTTL
+		if business && !valid && s.sendSync != nil {
+			at := sp.syncNext
+			if at.IsZero() {
+				at = now
+			}
+			if due := ready(s.syncTokens, s.syncRate); due.After(at) {
+				at = due
+			}
+			choose(at)
+		}
 		for _, c := range sp.candidates {
 			at := c.next
 			if at.IsZero() {

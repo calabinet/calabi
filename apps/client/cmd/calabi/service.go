@@ -824,11 +824,16 @@ func extractFlagValue(args []string, name string) string {
 // (the service manager kills us if Start takes too long), so we spawn
 // a goroutine and stash the cancel func.
 type serviceProgram struct {
-	doneCh chan struct{}
+	doneCh  chan struct{}
+	imeStop context.CancelFunc
+	imeDone <-chan struct{}
 }
 
 func (p *serviceProgram) Start(s service.Service) error {
 	p.doneCh = make(chan struct{})
+	imeCtx, imeCancel := context.WithCancel(context.Background())
+	p.imeStop = imeCancel
+	p.imeDone = startWindowsRDPIMESupervisor(imeCtx)
 	// runDaemon parses flags from os.Args[2:]. When the service manager
 	// invokes us with Arguments=["daemon"], os.Args is [calabi, daemon].
 	// runDaemon's flag set gets an empty slice — exactly what we want.
@@ -846,8 +851,17 @@ func (p *serviceProgram) Stop(s service.Service) error {
 	// unsupported there, so the old self-SIGINT was a silent no-op and Stop
 	// hung. Closing serviceStop cancels the daemon body's context (see
 	// withSignalContext), and its deferred lock.Release then cleans up.
+	if p.imeStop != nil {
+		p.imeStop()
+	}
 	serviceStopOnce.Do(func() { close(serviceStop) })
 	<-p.doneCh
+	if p.imeDone != nil {
+		select {
+		case <-p.imeDone:
+		case <-time.After(3 * time.Second):
+		}
+	}
 	return nil
 }
 

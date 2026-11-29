@@ -195,6 +195,7 @@ func serveBackgroundFileAgent(ctx context.Context, path, sid string, session uin
 	}
 	defer agent.close()
 	go agent.keepWindowsPasteHelperRunning()
+	go runRDPInputFocusMonitor(ctx, session)
 	return serveBackgroundFileAgentRPC(ctx, listener, session, agent.handle, agent.handleConsoleAction)
 }
 

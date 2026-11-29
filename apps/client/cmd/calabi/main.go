@@ -303,6 +303,10 @@ func main() {
 	case "mesh":
 		// The WireGuard mesh subsystem — `calabi mesh up|status|down`.
 		os.Exit(runMesh(rest))
+	case "rdp-ime-agent":
+		// Internal Windows session helper spawned by the LocalSystem service
+		// with TokenUIAccess so RDP auto-keyboard works on elevated windows.
+		os.Exit(runRDPIMEAgent(rest))
 	case "ui":
 		// Removed: `calabi ui` used to start its own (sessionless, empty)
 		// status server and open a browser, which collided with the daemon

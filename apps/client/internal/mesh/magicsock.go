@@ -39,12 +39,13 @@ type magicSock struct {
 	txErrors  atomic.Uint64
 	bufs      sockBufSizes
 
-	mu        sync.Mutex
-	closed    bool
-	stunWait  map[stun.TxID]chan netip.AddrPort // in-flight reflexive probes
-	onPong    func(peer meshproto.DiscoKey, tx discoTxID, from netip.AddrPort)
-	onPing    func(peer meshproto.DiscoKey)
-	pongQueue func(meshproto.DiscoKey, discoTxID, netip.AddrPort)
+	mu         sync.Mutex
+	closed     bool
+	stunWait   map[stun.TxID]chan netip.AddrPort // in-flight reflexive probes
+	advertised []netip.AddrPort                  // latest reported local+reflexive endpoints (public first)
+	onPong     func(peer meshproto.DiscoKey, tx discoTxID, from netip.AddrPort)
+	onPing     func(peer meshproto.DiscoKey, from netip.AddrPort)
+	pongQueue  func(meshproto.DiscoKey, discoTxID, netip.AddrPort)
 	// onSrc is told the source address of every authenticated DISCO packet, so the
 	// bind can attribute later WireGuard packets from that address to the peer.
 	onSrc func(peer meshproto.DiscoKey, from netip.AddrPort)
@@ -164,7 +165,7 @@ func (m *magicSock) handleDisco(pkt []byte, from netip.AddrPort) {
 		queue := m.pongQueue
 		m.mu.Unlock()
 		if requested != nil {
-			requested(sender)
+			requested(sender, from)
 		}
 		// Reply with a pong echoing the tx and reporting where we saw the ping —
 		// this both confirms the path and tells the pinger its per-peer reflexive
@@ -191,10 +192,61 @@ func (m *magicSock) setPongHandler(h func(meshproto.DiscoKey, discoTxID, netip.A
 	m.mu.Unlock()
 }
 
-func (m *magicSock) setPingHandler(h func(meshproto.DiscoKey)) {
+func (m *magicSock) setPingHandler(h func(meshproto.DiscoKey, netip.AddrPort)) {
 	m.mu.Lock()
 	m.onPing = h
 	m.mu.Unlock()
+}
+
+// SetAdvertisedEndpoints caches the node's latest candidate endpoints (with
+// public/reflexive endpoints ordered first) so relay-borne CallMeMaybe frames
+// can include them without blocking on STUN or interface enumeration.
+func (m *magicSock) SetAdvertisedEndpoints(eps []netip.AddrPort) {
+	public := make([]netip.AddrPort, 0, len(eps))
+	private := make([]netip.AddrPort, 0, len(eps))
+	seen := make(map[netip.AddrPort]bool, len(eps))
+	for _, ep := range eps {
+		if !ep.IsValid() || ep.Port() == 0 {
+			continue
+		}
+		ep = netip.AddrPortFrom(ep.Addr().Unmap(), ep.Port())
+		if seen[ep] {
+			continue
+		}
+		seen[ep] = true
+		if !ep.Addr().IsPrivate() {
+			public = append(public, ep)
+		} else {
+			private = append(private, ep)
+		}
+	}
+	ordered := make([]netip.AddrPort, 0, min(len(public)+len(private), callMeMaybeMaxEndpoints))
+	for _, ep := range public {
+		if len(ordered) == callMeMaybeMaxEndpoints {
+			break
+		}
+		ordered = append(ordered, ep)
+	}
+	for _, ep := range private {
+		if len(ordered) == callMeMaybeMaxEndpoints {
+			break
+		}
+		ordered = append(ordered, ep)
+	}
+	m.mu.Lock()
+	m.advertised = ordered
+	m.mu.Unlock()
+}
+
+// AdvertisedEndpoints returns a copy of the node's most recently cached
+// candidate endpoints (public first).
+func (m *magicSock) AdvertisedEndpoints() []netip.AddrPort {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.advertised) == 0 {
+		return nil
+	}
+	return append([]netip.AddrPort(nil), m.advertised...)
 }
 
 func (m *magicSock) setPongQueue(h func(meshproto.DiscoKey, discoTxID, netip.AddrPort)) {

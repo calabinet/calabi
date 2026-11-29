@@ -558,6 +558,9 @@ func (d *desktopFileAgent) handle(a fileAction) (any, error) {
 		defer d.handshakeMu.Unlock()
 		return append([]handshakeEvent{}, d.handshakes...), nil
 	}
+	if a.Action == "ime_diagnostics" {
+		return currentRDPIMEDiagnostics(), nil
+	}
 	if a.Action == "identity_status" || a.Action == "identity_renew" || a.Action == "identity_reset" {
 		if a.Action != "identity_status" {
 			if !a.Confirmed {

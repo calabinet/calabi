@@ -225,6 +225,7 @@ func (b *meshBind) attachDirect(ms *magicSock, paths pathFinder) {
 	if p, ok := paths.(*discoProber); ok && p.scheduler != nil {
 		ms.setPingHandler(p.scheduler.request)
 		ms.setPongQueue(p.scheduler.queuePong)
+		p.scheduler.setSyncSender(b.sendCallMeMaybe)
 	}
 	if f, ok := paths.(interface{ setOnPathFound(func()) }); ok {
 		f.setOnPathFound(b.retryHeld)
@@ -236,11 +237,15 @@ func (b *meshBind) attachDirect(ms *magicSock, paths pathFinder) {
 func (b *meshBind) detachDirect() {
 	b.dmu.Lock()
 	b.retireSockStatsLocked()
+	paths := b.paths
 	b.direct = nil
 	b.paths = nil
 	b.srcOf = nil
 	b.sourceOrder = nil
 	b.dmu.Unlock()
+	if p, ok := paths.(*discoProber); ok && p.scheduler != nil {
+		p.scheduler.setSyncSender(nil)
+	}
 }
 
 // retireSockStatsLocked folds the outgoing socket's totals into the bind's
@@ -446,10 +451,70 @@ func (b *meshBind) noteDiscoSource(peer meshproto.DiscoKey, from netip.AddrPort)
 	}
 }
 
+// sendCallMeMaybe seals a DISCO CallMeMaybe frame carrying eps and sends it to
+// peerDisco over the peer's home relay. Deliberately bypasses relayMeter and
+// txRelay accounting: this tiny control frame is what gets traffic OFF the
+// relay, so relay bandwidth throttling must never block hole-punching recovery.
+func (b *meshBind) sendCallMeMaybe(peerDisco meshproto.DiscoKey, eps []netip.AddrPort) error {
+	b.dmu.Lock()
+	ms := b.direct
+	directOff := b.directOff
+	client := b.client
+	var nodeKey meshproto.NodeKey
+	var known bool
+	var relay string
+	if b.keyOf != nil {
+		nodeKey, known = b.keyOf[peerDisco]
+		if known {
+			relay = b.relayOf[nodeKey]
+		}
+	}
+	b.dmu.Unlock()
+	if ms == nil || directOff || client == nil || !known {
+		return net.ErrClosed
+	}
+	pkt, err := sealDisco(ms.disco, peerDisco, discoMessage{Type: discoCallMeMaybe, Endpoints: eps})
+	if err != nil {
+		return err
+	}
+	return client.Send(relay, nodeKey, pkt)
+}
+
+// handleRelayDisco verifies and dispatches a DISCO frame carried over the
+// relay. Authentication is dual-bound: the NaCl sender DiscoKey must match the
+// netmap's DiscoKey for the relay-authenticated NodeKey src.
+func (b *meshBind) handleRelayDisco(src meshproto.NodeKey, pkt []byte) {
+	b.dmu.Lock()
+	ms := b.direct
+	directOff := b.directOff
+	paths := b.paths
+	var wantDisco meshproto.DiscoKey
+	var known bool
+	if b.discoOf != nil {
+		wantDisco, known = b.discoOf[src]
+	}
+	b.dmu.Unlock()
+	if ms == nil || directOff || !known {
+		return
+	}
+	sender, msg, ok := openDisco(ms.disco, pkt)
+	if !ok || sender != wantDisco || msg.Type != discoCallMeMaybe {
+		return
+	}
+	if p, ok := paths.(*discoProber); ok && p.scheduler != nil {
+		p.scheduler.handleCallMeMaybe(sender, msg.Endpoints)
+	}
+}
+
 // deliver is called from the relay client's read loop for each inbound packet.
-// It copies the ciphertext (the relay client may reuse its buffer) and queues it
-// for the WireGuard receive loop; drops when the queue is full.
+// Relay-borne DISCO CallMeMaybe control frames are intercepted here before
+// WireGuard; everything else is copied and queued for the WireGuard receive
+// loop (drops when the queue is full).
 func (b *meshBind) deliver(src meshproto.NodeKey, ciphertext []byte) {
+	if isDisco(ciphertext) {
+		b.handleRelayDisco(src, ciphertext)
+		return
+	}
 	b.rxRelay.Add(1)
 	b.enqueue(&meshEndpoint{b: b, key: src}, ciphertext)
 }

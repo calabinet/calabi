@@ -733,14 +733,18 @@ func (c *Controller) homeProbe(ctx context.Context, nodeID int64, ms *magicSock)
 		return
 	}
 	home := pickHome(cur, measured, pref, pin)
+	stunChanged := false
 	if sa, ok := stunFor(home, measured); ok {
-		c.setStunServer(sa)
+		stunChanged = c.setStunServer(sa)
 	}
-	if !c.setHome(home) {
+	homeChanged := c.setHome(home)
+	if !homeChanged && !stunChanged {
 		return
 	}
-	c.Logger.Info("mesh home relay selected by latency", "home_relay", home, "previous", cur,
-		"rtt", rttOf(home, measured), "measured_regions", len(measured))
+	if homeChanged {
+		c.Logger.Info("mesh home relay selected by latency", "home_relay", home, "previous", cur,
+			"rtt", rttOf(home, measured), "measured_regions", len(measured))
+	}
 	c.reportEndpoints(ctx, nodeID, ms)
 }
 
@@ -896,6 +900,7 @@ func (c *Controller) reportEndpoints(ctx context.Context, nodeID int64, ms *magi
 	if len(eps) == 0 {
 		return
 	}
+	ms.SetAdvertisedEndpoints(eps)
 	if err := c.Coord.ReportEndpoints(ctx, nodeID, eps, c.getHome()); err != nil {
 		if ctx.Err() == nil {
 			c.Logger.Warn("mesh: report endpoints failed", "err", err)

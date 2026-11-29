@@ -88,3 +88,69 @@ func TestIsDiscoRejectsOthers(t *testing.T) {
 		t.Fatal("a DISCO datagram must not read as STUN")
 	}
 }
+
+func TestDiscoCallMeMaybeRoundTripAndValidation(t *testing.T) {
+	a, _ := GenerateDiscoKey()
+	b, _ := GenerateDiscoKey()
+
+	eps := []netip.AddrPort{
+		netip.MustParseAddrPort("203.0.113.7:41641"),
+		netip.MustParseAddrPort("[2001:db8::5]:51820"),
+		netip.MustParseAddrPort("203.0.113.7:41641"), // duplicate should be deduped
+		netip.MustParseAddrPort("192.168.1.9:0"),     // port 0 dropped
+	}
+	pkt, err := sealDisco(a, b.Public(), discoMessage{Type: discoCallMeMaybe, Endpoints: eps})
+	if err != nil {
+		t.Fatalf("seal CallMeMaybe: %v", err)
+	}
+	if !isDisco(pkt) || looksLikeWireGuard(pkt) {
+		t.Fatal("CallMeMaybe magic must match DISCO and never WireGuard")
+	}
+	sender, got, ok := openDisco(b, pkt)
+	if !ok || sender != a.Public() || got.Type != discoCallMeMaybe {
+		t.Fatalf("open CallMeMaybe: ok=%v sender=%v type=%v", ok, sender, got.Type)
+	}
+	if len(got.Endpoints) != 2 || got.Endpoints[0] != eps[0] || got.Endpoints[1] != eps[1] {
+		t.Fatalf("decoded endpoints = %v, want [%v %v]", got.Endpoints, eps[0], eps[1])
+	}
+
+	// Empty endpoint list is valid (receiver probes existing NetMap endpoints).
+	emptyPkt, err := sealDisco(a, b.Public(), discoMessage{Type: discoCallMeMaybe})
+	if err != nil {
+		t.Fatalf("seal empty CallMeMaybe: %v", err)
+	}
+	_, emptyGot, ok := openDisco(b, emptyPkt)
+	if !ok || emptyGot.Type != discoCallMeMaybe || len(emptyGot.Endpoints) != 0 {
+		t.Fatalf("open empty CallMeMaybe: ok=%v got=%+v", ok, emptyGot)
+	}
+
+	// Over-limit endpoint list is capped cleanly on encode.
+	var many []netip.AddrPort
+	for i := 1; i <= callMeMaybeMaxEndpoints+8; i++ {
+		many = append(many, netip.MustParseAddrPort("203.0.113.7:"+string(rune('0'))))
+		many[len(many)-1] = netip.AddrPortFrom(netip.AddrFrom4([4]byte{203, 0, 113, byte(i)}), uint16(40000+i))
+	}
+	capPkt, err := sealDisco(a, b.Public(), discoMessage{Type: discoCallMeMaybe, Endpoints: many})
+	if err != nil {
+		t.Fatalf("seal capped CallMeMaybe: %v", err)
+	}
+	_, capGot, ok := openDisco(b, capPkt)
+	if !ok || len(capGot.Endpoints) != callMeMaybeMaxEndpoints {
+		t.Fatalf("capped CallMeMaybe len = %d, want %d", len(capGot.Endpoints), callMeMaybeMaxEndpoints)
+	}
+
+	// Malformed plaintexts must be rejected.
+	badCases := [][]byte{
+		{byte(discoCallMeMaybe)},                                   // missing count
+		{byte(discoCallMeMaybe), callMeMaybeMaxEndpoints + 1},      // count exceeds max
+		{byte(discoCallMeMaybe), 1, 4, 1, 2, 3},                    // truncated IPv4
+		{byte(discoCallMeMaybe), 1, 9, 1, 2, 3, 4, 0, 1},           // invalid family
+		{byte(discoCallMeMaybe), 0, 0xff},                          // trailing garbage
+		{byte(discoCallMeMaybe), 1, 4, 203, 0, 113, 1, 0x00, 0x00}, // port 0
+	}
+	for i, raw := range badCases {
+		if _, ok := decodeDiscoMessage(raw); ok {
+			t.Fatalf("malformed case %d unexpectedly decoded", i)
+		}
+	}
+}

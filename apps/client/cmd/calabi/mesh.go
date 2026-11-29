@@ -521,6 +521,9 @@ type meshStatusResp struct {
 		ProbeIdle               int    `json:"probe_idle"`
 		ProbeDirect             int    `json:"probe_direct"`
 		ProbeRelayed            int    `json:"probe_relayed"`
+		ProbeSyncSent           uint64 `json:"probe_sync_sent"`
+		ProbeSyncRecv           uint64 `json:"probe_sync_recv"`
+		ProbeSyncLimited        uint64 `json:"probe_sync_limited"`
 		SockRxPackets           uint64 `json:"sock_rx_packets"`
 		SockRxBytes             uint64 `json:"sock_rx_bytes"`
 		SockTxPackets           uint64 `json:"sock_tx_packets"`
@@ -654,6 +657,9 @@ func printDatapath(st meshStatusResp) {
 		fmt.Printf("    probes:  sent %d    send-errors %d    budget-waits %d    active %d    candidates %d\n", d.ProbeSent, d.ProbeFailed, d.ProbeLimited, d.ProbeActive, d.ProbeCandidates)
 		fmt.Printf("             high %d    low %d    confirmed %d    timeouts %d    pending %d    max-wait %d us\n", d.ProbeHighSent, d.ProbeLowSent, d.ProbeConfirmed, d.ProbeTimeouts, d.ProbePending, d.ProbeMaxWaitMicros)
 		fmt.Printf("    replies: received %d    sent %d    budget-waits %d    dropped %d    coalesced %d    queued %d\n", d.ProbePingsReceived, d.ProbePongsSent, d.ProbeReplyLimited, d.ProbeReplyDropped, d.ProbeReplyCoalesced, d.ProbeReplyPending)
+		if d.ProbeSyncSent > 0 || d.ProbeSyncRecv > 0 || d.ProbeSyncLimited > 0 {
+			fmt.Printf("    sync:    sent %d    received %d    limited %d\n", d.ProbeSyncSent, d.ProbeSyncRecv, d.ProbeSyncLimited)
+		}
 	}
 }
 

@@ -43,6 +43,9 @@ type MeshDatapath struct {
 	ProbeIdle               int    `json:"probe_idle"`
 	ProbeDirect             int    `json:"probe_direct"`
 	ProbeRelayed            int    `json:"probe_relayed"`
+	ProbeSyncSent           uint64 `json:"probe_sync_sent"`
+	ProbeSyncRecv           uint64 `json:"probe_sync_recv"`
+	ProbeSyncLimited        uint64 `json:"probe_sync_limited"`
 	// The hole-punched UDP socket: every datagram, WireGuard and probes alike.
 	SockRxPackets uint64 `json:"sock_rx_packets"`
 	SockRxBytes   uint64 `json:"sock_rx_bytes"`

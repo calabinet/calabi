@@ -55,6 +55,9 @@ type DatapathStats struct {
 	ProbeIdle               int    `json:"probe_idle"`
 	ProbeDirect             int    `json:"probe_direct"`
 	ProbeRelayed            int    `json:"probe_relayed"`
+	ProbeSyncSent           uint64 `json:"probe_sync_sent"`
+	ProbeSyncRecv           uint64 `json:"probe_sync_recv"`
+	ProbeSyncLimited        uint64 `json:"probe_sync_limited"`
 	// --- the direct-path UDP socket -----------------------------------------
 	// Everything read off / written to the hole-punched socket, all kinds
 	// (WireGuard, DISCO, STUN). Zero on a node that has never punched a path.

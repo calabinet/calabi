@@ -36,8 +36,13 @@ const (
 type discoMsgType byte
 
 const (
-	discoPing discoMsgType = 1
-	discoPong discoMsgType = 2
+	discoPing        discoMsgType = 1
+	discoPong        discoMsgType = 2
+	discoCallMeMaybe discoMsgType = 3
+
+	// callMeMaybeMaxEndpoints bounds the endpoint list carried in a relay-borne
+	// CallMeMaybe frame so the control datagram always stays small (<400 bytes).
+	callMeMaybeMaxEndpoints = 16
 )
 
 // discoTxID ties a pong to its ping.
@@ -49,77 +54,148 @@ func newDiscoTxID() (discoTxID, error) {
 	return t, err
 }
 
-// discoMessage is a DISCO ping or pong. Src is set only on a pong: the address
-// the ponger saw the ping arrive from, so the pinger learns which candidate
-// endpoint reached the peer (and its per-peer reflexive address).
+// discoMessage is a DISCO ping, pong, or relay-borne CallMeMaybe trigger.
+// Src is set only on a pong: the address the ponger saw the ping arrive from,
+// so the pinger learns which candidate endpoint reached the peer (and its
+// per-peer reflexive address). Endpoints is set only on CallMeMaybe: the
+// sender's current candidate endpoints (public reflexive first) so both sides
+// can align their UDP hole-punching window over the relay.
 type discoMessage struct {
-	Type discoMsgType
-	Tx   discoTxID
-	Src  netip.AddrPort
+	Type      discoMsgType
+	Tx        discoTxID
+	Src       netip.AddrPort
+	Endpoints []netip.AddrPort
+}
+
+func appendDiscoAddrPort(b []byte, ap netip.AddrPort) []byte {
+	a := ap.Addr().Unmap()
+	if a.Is4() {
+		ip := a.As4()
+		b = append(b, 4)
+		b = append(b, ip[:]...)
+	} else {
+		ip := a.As16()
+		b = append(b, 16)
+		b = append(b, ip[:]...)
+	}
+	var port [2]byte
+	binary.BigEndian.PutUint16(port[:], ap.Port())
+	return append(b, port[:]...)
+}
+
+func decodeDiscoAddrPort(rest []byte) (netip.AddrPort, []byte, bool) {
+	if len(rest) < 1 {
+		return netip.AddrPort{}, nil, false
+	}
+	fam := rest[0]
+	rest = rest[1:]
+	var ipLen int
+	switch fam {
+	case 4:
+		ipLen = 4
+	case 16:
+		ipLen = 16
+	default:
+		return netip.AddrPort{}, nil, false
+	}
+	if len(rest) < ipLen+2 {
+		return netip.AddrPort{}, nil, false
+	}
+	var a netip.Addr
+	if ipLen == 4 {
+		var ip [4]byte
+		copy(ip[:], rest[:4])
+		a = netip.AddrFrom4(ip)
+	} else {
+		var ip [16]byte
+		copy(ip[:], rest[:16])
+		a = netip.AddrFrom16(ip)
+	}
+	port := binary.BigEndian.Uint16(rest[ipLen : ipLen+2])
+	return netip.AddrPortFrom(a, port), rest[ipLen+2:], true
 }
 
 func encodeDiscoMessage(m discoMessage) []byte {
+	if m.Type == discoCallMeMaybe {
+		valid := make([]netip.AddrPort, 0, min(len(m.Endpoints), callMeMaybeMaxEndpoints))
+		seen := make(map[netip.AddrPort]bool, min(len(m.Endpoints), callMeMaybeMaxEndpoints))
+		for _, ep := range m.Endpoints {
+			if !ep.IsValid() || ep.Port() == 0 {
+				continue
+			}
+			ep = netip.AddrPortFrom(ep.Addr().Unmap(), ep.Port())
+			if seen[ep] {
+				continue
+			}
+			seen[ep] = true
+			valid = append(valid, ep)
+			if len(valid) == callMeMaybeMaxEndpoints {
+				break
+			}
+		}
+		b := make([]byte, 0, 2+len(valid)*19)
+		b = append(b, byte(discoCallMeMaybe), byte(len(valid)))
+		for _, ep := range valid {
+			b = appendDiscoAddrPort(b, ep)
+		}
+		return b
+	}
 	b := make([]byte, 0, 1+12+19)
 	b = append(b, byte(m.Type))
 	b = append(b, m.Tx[:]...)
 	if m.Type == discoPong && m.Src.IsValid() {
-		a := m.Src.Addr()
-		if a.Is4() {
-			ip := a.As4()
-			b = append(b, 4)
-			b = append(b, ip[:]...)
-		} else {
-			ip := a.As16()
-			b = append(b, 16)
-			b = append(b, ip[:]...)
-		}
-		var port [2]byte
-		binary.BigEndian.PutUint16(port[:], m.Src.Port())
-		b = append(b, port[:]...)
+		b = appendDiscoAddrPort(b, m.Src)
 	}
 	return b
 }
 
 func decodeDiscoMessage(b []byte) (discoMessage, bool) {
-	if len(b) < 13 {
+	if len(b) < 2 {
 		return discoMessage{}, false
 	}
 	m := discoMessage{Type: discoMsgType(b[0])}
-	copy(m.Tx[:], b[1:13])
 	switch m.Type {
 	case discoPing:
+		if len(b) < 13 {
+			return discoMessage{}, false
+		}
+		copy(m.Tx[:], b[1:13])
 		return m, true
 	case discoPong:
+		if len(b) < 13 {
+			return discoMessage{}, false
+		}
+		copy(m.Tx[:], b[1:13])
 		rest := b[13:]
 		if len(rest) == 0 {
 			return m, true // a pong may omit the observed source
 		}
-		fam := rest[0]
-		rest = rest[1:]
-		var ipLen int
-		switch fam {
-		case 4:
-			ipLen = 4
-		case 16:
-			ipLen = 16
-		default:
+		ap, _, ok := decodeDiscoAddrPort(rest)
+		if !ok {
 			return discoMessage{}, false
 		}
-		if len(rest) < ipLen+2 {
+		m.Src = ap
+		return m, true
+	case discoCallMeMaybe:
+		count := int(b[1])
+		if count > callMeMaybeMaxEndpoints {
 			return discoMessage{}, false
 		}
-		var a netip.Addr
-		if ipLen == 4 {
-			var ip [4]byte
-			copy(ip[:], rest[:4])
-			a = netip.AddrFrom4(ip)
-		} else {
-			var ip [16]byte
-			copy(ip[:], rest[:16])
-			a = netip.AddrFrom16(ip)
+		rest := b[2:]
+		if count > 0 {
+			m.Endpoints = make([]netip.AddrPort, 0, count)
 		}
-		port := binary.BigEndian.Uint16(rest[ipLen : ipLen+2])
-		m.Src = netip.AddrPortFrom(a, port)
+		for i := 0; i < count; i++ {
+			ap, next, ok := decodeDiscoAddrPort(rest)
+			if !ok || !ap.IsValid() || ap.Port() == 0 {
+				return discoMessage{}, false
+			}
+			m.Endpoints = append(m.Endpoints, ap)
+			rest = next
+		}
+		if len(rest) != 0 {
+			return discoMessage{}, false
+		}
 		return m, true
 	default:
 		return discoMessage{}, false

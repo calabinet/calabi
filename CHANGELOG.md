@@ -10,6 +10,23 @@ build manifest that ties them to a source commit are on the
 This file starts at 1.8.0. Earlier releases have their artifacts and
 verification instructions on the releases page, but no written changelog.
 
+## 2.11.0 — 2026-11-28
+
+### Mesh and diagnostics
+
+- **Added:** Relay-assisted synchronization of peer hole-punching probes. Active peers can exchange encrypted discovery triggers through their existing relay to recover a direct connection sooner. Upgrade both peers to use synchronized probing; no coordinator or relay upgrade is required.
+- **Changed:** Active peers respond promptly to authenticated discovery probes while waiting for a direct path, with bounded retries and cooldowns.
+- **Fixed:** NAT diagnostics isolate mapping and filtering probes and validate response sources, preventing earlier probes from opening the very mappings being measured.
+- **Fixed:** NAT diagnostics distinguish different external routes and retain confirmed UDP reachability when RFC 5780 support is incomplete.
+
+### Windows remote desktop host
+
+- **Added:** A Windows host helper reports verified text-input focus to the Android remote desktop client so its keyboard can open after a text field is tapped, including fields in elevated application windows. Use Android 3.3.0 with an upgraded Windows host.
+
+### Packages and upgrades
+
+Desktop 3.4.0 and Android 3.3.0 pin this core release. Install the corresponding product package to upgrade its bundled core. Standalone core archives and self-hosted component archives retain their separate checksums and signed provenance.
+
 ## 2.10.0 — 2026-11-26
 
 ### Mesh and diagnostics

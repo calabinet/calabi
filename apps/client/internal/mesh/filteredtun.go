@@ -189,6 +189,9 @@ func (t *filteredTUN) stats(st *DatapathStats) {
 		st.ProbeReplyDropped = s.replyStats.dropped.Load()
 		st.ProbeReplyCoalesced = s.replyStats.coalesced.Load()
 		st.ProbeReplyMaxWaitMicros = s.replyStats.maxWaitNs.Load() / 1000
+		st.ProbeSyncSent = s.syncSent.Load()
+		st.ProbeSyncRecv = s.syncRecv.Load()
+		st.ProbeSyncLimited = s.syncLimited.Load()
 		s.mu.Lock()
 		st.ProbeReplyPending = s.replyPending
 		s.p.mu.Lock()
