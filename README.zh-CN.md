@@ -73,7 +73,7 @@ Calabi 做两件事，都跑在你自己的服务器上：
 数据面：`calabi` 客户端、`calabi-edge` 数据节点、`calabi-coord` 协调器。
 在自己的机器上跑端点和组网所需要的东西，这里都有。自建时不需要账号，也不连我们的任何服务。
 
-桌面版与 Android 分别在 [calabi-desktop](https://github.com/calabinet/calabi-desktop) 和 [calabi-android](https://github.com/calabinet/calabi-android) 维护，使用独立版本和 Release。
+桌面版、Android 与 OpenWrt 客户端分别在 [calabi-desktop](https://github.com/calabinet/calabi-desktop)、[calabi-android](https://github.com/calabinet/calabi-android) 和 [calabi-openwrt](https://github.com/calabinet/calabi-openwrt) 维护，各自使用独立版本和 Release。
 
 托管平台 [calabi.net](https://calabi.net) 跑的是同一份数据面，在它外面加上控制面：
 账号与组织、托管在多个地域的边缘节点、团队权限、用量与计费，以及网页控制台。
@@ -192,9 +192,17 @@ pwsh -NoProfile -File scripts/dev/build.ps1 go build -o bin/calabi-coord.exe ./a
 Docker 镜像：`calabinet/calabi`、`calabinet/calabi-edge`、`calabinet/calabi-coord`。它们都从这个仓库
 编译，见[下文](#发布产物以及怎么自己验证它)。
 
-### 桌面版与 Android
+### 客户端仓库导航
 
-构建和安装说明分别见 [桌面仓](https://github.com/calabinet/calabi-desktop) 和 [Android 仓](https://github.com/calabinet/calabi-android)。它们拥有独立版本和 Release；核心的移动接口仍在本仓。
+<!-- &#8288; 防止 GitHub 渲染表格时把短列折成一字一行。 -->
+| 仓&#8288;库 | 提&#8288;供&#8288;内&#8288;容 |
+|---|---|
+| **[calabi](https://github.com/calabinet/calabi)** | 核心 CLI/守护进程（`calabi`）、边缘节点（`calabi-edge`）、协调器（`calabi-coord`）与本地 Web 控制台（本仓） |
+| **[calabi-desktop](https://github.com/calabinet/calabi-desktop)** | Windows 与 macOS 原生桌面客户端（系统托盘、系统服务、RDP、SSH/SFTP、文件传送） |
+| **[calabi-android](https://github.com/calabinet/calabi-android)** | Android 原生客户端（组网、文件传送、移动端 RDP 远程桌面） |
+| **[calabi-openwrt](https://github.com/calabinet/calabi-openwrt)** | OpenWrt 软件包与 LuCI 管理界面（组网、子网路由、本地服务接入） |
+
+各客户端仓库独立发版，并将共享核心锁定到完整的公开提交；核心的移动接口仍在本仓维护。
 
 ---
 
@@ -277,7 +285,7 @@ bash scripts/verify-reproducible-build.sh build-manifest.json
 
 ## 参与贡献
 
-欢迎给边缘节点、客户端、协调器和本地控制台提 issue 和补丁。桌面与 Android 应用的改动请提交到对应产品仓。每个 commit 都要带
+欢迎给边缘节点、客户端、协调器和本地控制台提 issue 和补丁。桌面、Android 与 OpenWrt 的改动请提交到对应客户端仓库。每个 commit 都要带
 **DCO** 签名（开发者原创声明），不需要签 CLA：
 
 ```bash
@@ -289,6 +297,17 @@ git commit -s -m "your message"
 - **[SECURITY.md](SECURITY.md)**——怎么报告安全漏洞。走私下渠道，别开 issue。
 
 每个 PR 上，CI 都会在 Linux、macOS 和 Windows 上构建、检查并跑测试，也会检查签名。
+
+## 致谢
+
+Calabi 的实现离不开众多优秀开源项目的支持，在此向以下项目及社区致谢：
+
+- **[WireGuard](https://www.wireguard.com/)**（[wireguard-go](https://git.zx2c4.com/wireguard-go) 与 [Wintun](https://www.wintun.net/)）—— 组网端到端加密传输与 Windows 虚拟网卡驱动
+- **[HashiCorp yamux](https://github.com/hashicorp/yamux)** —— 端点单条出站 TLS 连接的多路复用
+- **[gRPC](https://grpc.io/)** 与 **[Protocol Buffers](https://protobuf.dev/)** —— 节点与协调器间的 RPC 通信与协议定义
+- **[SQLite](https://www.sqlite.org/)**（经 [modernc.org/sqlite](https://gitlab.com/cznic/sqlite)）—— `calabi-coord` 纯 Go 嵌入式存储
+- **[Prometheus](https://prometheus.io/)**（[client_golang](https://github.com/prometheus/client_golang)）—— 指标采集与可观测性
+- **[React](https://react.dev/)**、**[Ant Design](https://ant.design/)**、**[Vite](https://vite.dev/)**、**[Recharts](https://recharts.org/)** 与 **[xterm.js](https://xtermjs.org/)** —— 本地 Web 控制台界面
 
 ## 许可证
 

@@ -75,7 +75,7 @@ The data plane: the `calabi` client, the `calabi-edge` data node, and the
 your own machines is here. Self-hosted, it needs no account and connects to no
 service of ours.
 
-Desktop and Android applications are maintained in [calabi-desktop](https://github.com/calabinet/calabi-desktop) and [calabi-android](https://github.com/calabinet/calabi-android), with independently versioned releases.
+Desktop, Android, and OpenWrt clients are maintained in [calabi-desktop](https://github.com/calabinet/calabi-desktop), [calabi-android](https://github.com/calabinet/calabi-android), and [calabi-openwrt](https://github.com/calabinet/calabi-openwrt), each with independently versioned releases.
 
 The hosted platform at [calabi.net](https://calabi.net) runs this same data
 plane and adds the control plane around it: accounts and organizations, a
@@ -215,9 +215,17 @@ from 1.13 — and each as a docker image: `calabinet/calabi`,
 `calabinet/calabi-edge` and `calabinet/calabi-coord`. They are built from this
 repository; see [below](#releases-and-checking-them-yourself).
 
-### Desktop and Android applications
+### Client repositories
 
-Build and installation instructions live in [calabi-desktop](https://github.com/calabinet/calabi-desktop) and [calabi-android](https://github.com/calabinet/calabi-android). Each application has its own version and releases and pins its shared core dependency to a complete public commit.
+<!-- &nbsp; prevents GitHub from wrapping short column values across lines. -->
+| Repository | What&nbsp;it&nbsp;provides |
+|---|---|
+| **[calabi](https://github.com/calabinet/calabi)** | Core CLI/daemon (`calabi`), edge node (`calabi-edge`), coordinator (`calabi-coord`), and local web console (this repository) |
+| **[calabi-desktop](https://github.com/calabinet/calabi-desktop)** | Native Windows and macOS desktop app (tray, system service, RDP, SSH/SFTP, file transfers) |
+| **[calabi-android](https://github.com/calabinet/calabi-android)** | Native Android app (mesh, file transfers, mobile RDP) |
+| **[calabi-openwrt](https://github.com/calabinet/calabi-openwrt)** | OpenWrt packages and LuCI web interface (mesh, subnet routing, local services) |
+
+Each client repository pins its shared core dependency to a complete public commit and publishes independent releases.
 
 ---
 
@@ -318,7 +326,8 @@ another directory gives a different library.
 ## Contributing
 
 Issues and patches to the edge, the client, the coordinator and the local console
-are welcome. Desktop and Android application changes belong in their product repositories. Every commit needs a **DCO** sign-off (Developer
+are welcome. Desktop, Android, and OpenWrt changes belong in their respective
+repositories. Every commit needs a **DCO** sign-off (Developer
 Certificate of Origin); there is no CLA:
 
 ```bash
@@ -334,6 +343,17 @@ git commit -s -m "your message"
 
 CI builds, vets and tests every module on Linux, macOS and Windows, and checks
 the sign-off, on every pull request.
+
+## Acknowledgments
+
+Calabi is built on top of many open-source projects, including:
+
+- **[WireGuard](https://www.wireguard.com/)** ([wireguard-go](https://git.zx2c4.com/wireguard-go) & [Wintun](https://www.wintun.net/)) — end-to-end encrypted mesh networking and the Windows TUN driver
+- **[HashiCorp yamux](https://github.com/hashicorp/yamux)** — stream multiplexing over a single outbound TLS connection
+- **[gRPC](https://grpc.io/)** & **[Protocol Buffers](https://protobuf.dev/)** — RPC transport and wire contracts
+- **[SQLite](https://www.sqlite.org/)** (via [modernc.org/sqlite](https://gitlab.com/cznic/sqlite)) — pure-Go embedded storage for `calabi-coord`
+- **[Prometheus](https://prometheus.io/)** ([client_golang](https://github.com/prometheus/client_golang)) — metrics instrumentation
+- **[React](https://react.dev/)**, **[Ant Design](https://ant.design/)**, **[Vite](https://vite.dev/)**, **[Recharts](https://recharts.org/)**, and **[xterm.js](https://xtermjs.org/)** — the local web console UI
 
 ## License
 

@@ -47,7 +47,7 @@ We do not run a paid bug bounty.
 the edge, the coordinator, the shared Go mobile interface, and the core release artifacts and their
 signatures.
 
-The independently maintained [desktop application](https://github.com/calabinet/calabi-desktop) and [Android application](https://github.com/calabinet/calabi-android) are also covered by this reporting policy. Include the affected repository when reporting an application issue.
+The independently maintained [desktop application](https://github.com/calabinet/calabi-desktop), [Android application](https://github.com/calabinet/calabi-android), and [OpenWrt packages](https://github.com/calabinet/calabi-openwrt) are also covered by this reporting policy. Include the affected repository when reporting an application or package issue.
 
 **Also in scope** — the hosted platform at `calabi.net`, `console.calabi.net`,
 `*.calabi.online` and `download.calabi.net`. Its server code is not in this

@@ -2,7 +2,7 @@
 
 This repository is the open-source part of Calabi — the client, the edge, the
 coordinator, local console and shared Go mobile interface — under **Apache-2.0** (see `LICENSE`).
-Contributions are welcome. Desktop application changes belong in [calabi-desktop](https://github.com/calabinet/calabi-desktop); Android application changes belong in [calabi-android](https://github.com/calabinet/calabi-android).
+Contributions are welcome. Desktop application changes belong in [calabi-desktop](https://github.com/calabinet/calabi-desktop), Android application changes belong in [calabi-android](https://github.com/calabinet/calabi-android), and OpenWrt package / LuCI changes belong in [calabi-openwrt](https://github.com/calabinet/calabi-openwrt).
 
 To build and run the three programs against each other on one machine, see
 **[DEVELOPMENT.md](DEVELOPMENT.md)**. To report a vulnerability, see
@@ -36,7 +36,7 @@ other, never by editing the mirror.
 
 **Accepted:**
 
-- Bug fixes in the client, the edge, the coordinator or the Android app.
+- Bug fixes in the client, the edge, the coordinator, or the local console.
 - Support for a platform we do not test: a BSD, an architecture, a distribution
   with its own service manager, an unusual NAT or corporate proxy.
 - Packaging: Homebrew, Scoop, AUR, nixpkgs, `.deb`/`.rpm`, container recipes.
