@@ -292,6 +292,7 @@ func (c *Core) handleFiles(w http.ResponseWriter, _ *http.Request) {
 func (c *Core) handleFileAction(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Action    string   `json:"action"`
+		Ticket    string   `json:"ticket"`
 		ID        string   `json:"id"`
 		IDs       []string `json:"ids"`
 		Enabled   bool     `json:"enabled"`
@@ -301,6 +302,10 @@ func (c *Core) handleFileAction(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&in); err != nil {
 		writeError(w, 400, "invalid file action")
+		return
+	}
+	if in.Action == "rdp_copy_deliver" || in.Action == "rdp_copy_delivery_status" || in.Action == "rdp_copy_delivery_cancel" {
+		c.handleRDPCopyDelivery(w, r, in.Ticket, in.ID, in.Action)
 		return
 	}
 	c.fileMu.Lock()

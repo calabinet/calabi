@@ -848,6 +848,7 @@
     "importFailed": "Échec de l'import"
   },
   "update": {
+    "viewUpdate": "Voir la mise à jour",
     "applyLostConnection": "La mise à jour a démarré ; le client redémarre.",
     "applyNow": "Mettre à jour",
     "applying": "Mise à jour en cours — le client va redémarrer.",

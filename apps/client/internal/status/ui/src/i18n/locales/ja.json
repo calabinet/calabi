@@ -848,6 +848,7 @@
     "importFailed": "インポートに失敗しました"
   },
   "update": {
+    "viewUpdate": "更新を確認",
     "applyLostConnection": "更新を開始しました。クライアントを再起動しています。",
     "applyNow": "今すぐ更新",
     "applying": "更新中です。まもなくクライアントが再起動します。",

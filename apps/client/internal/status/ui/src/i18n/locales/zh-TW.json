@@ -848,6 +848,7 @@
     "importFailed": "匯入失敗"
   },
   "update": {
+    "viewUpdate": "查看更新",
     "applyLostConnection": "更新已開始，用戶端正在重新啟動。",
     "applyNow": "立即更新",
     "applying": "正在更新，用戶端稍後會重新啟動。",

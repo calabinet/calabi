@@ -848,6 +848,7 @@
     "importFailed": "导入失败"
   },
   "update": {
+    "viewUpdate": "查看更新",
     "applyLostConnection": "更新已开始，客户端正在重启。",
     "applyNow": "立即更新",
     "applying": "正在更新，客户端稍后会重启。",

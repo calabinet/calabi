@@ -57,6 +57,17 @@ func (d *desktopFileAgent) meshPasteRequest(f []string, session string) string {
 		}
 	}
 	switch f[0] {
+	case "mesh_delivery":
+		status, ok := w.Agent.CopyDeliverySnapshot()
+		if !ok {
+			return "none"
+		}
+		return fmt.Sprintf("delivery %s %s %d %d %s", status.Offer, status.State, status.Bytes, status.Size, hex.EncodeToString([]byte(status.Name)))
+	case "mesh_delivery_cancel":
+		if len(f) == 2 && w.Agent.CopyCancelDelivery(f[1]) {
+			return "ok"
+		}
+		return "error"
 	case "mesh_clear":
 		if len(f) == 2 {
 			w.Agent.CopyClear(d.ctx, f[1])

@@ -2,7 +2,8 @@ import { displayError } from "../api/userError";
 // UpdateNotice.tsx — what the console says about this client's version, and the
 // machine's setting for what to do about it.
 //
-// Two surfaces over one query:
+// Shared update surfaces over one query:
+//   <UpdateBanner/> main shell: a persistent notice linking to Settings.
 //   <UpdateTag/>   the 320px overview card: a signal, no controls.
 //   <UpdatePanel/> Settings: the status, the buttons, and the policy.
 //
@@ -13,7 +14,8 @@ import { displayError } from "../api/userError";
 // A Linux box is permanently the second case and never the third; a desktop
 // waiting for 3am is the third and never the second.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Radio, Select, Space, Switch, Tag, Tooltip, Typography, message } from "antd";
+import { Alert, Button, Radio, Select, Space, Switch, Tag, Tooltip, Typography, message } from "antd";
+import { Link, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { api } from "../api/client";
 import { updatePollInterval } from "../lib/updatePoll";
@@ -50,6 +52,41 @@ export function UpdateTag() {
         {t("update.newVersion", { version: data.latest })}
       </Tag>
     </Tooltip>
+  );
+}
+
+// Mounted by the shared shell so detection stays active on every main page.
+// Installation remains in Settings, where the restart and policy are explained.
+export function UpdateBanner() {
+  const { t } = useTranslation();
+  const { pathname } = useLocation();
+  const { data } = useUpdateInfo();
+  if (!data?.available || !data.latest || pathname === "/settings") return null;
+  const hold = holdKey(data.hold);
+  const detail = data.state === "updating"
+    ? t("update.applying")
+    : data.mandatory
+      ? t("update.mandatoryHint")
+      : !data.can_apply
+        ? t(reasonKey(data.reason))
+        : hold ? t(hold) : undefined;
+  return (
+    <Alert
+      className="client-update-banner"
+      type={data.critical || data.mandatory ? "warning" : "info"}
+      showIcon
+      style={{ margin: "12px 24px 0", flexShrink: 0 }}
+      message={
+        <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "4px 12px" }}>
+          <span style={{ flex: "1 1 220px", overflowWrap: "anywhere" }}>
+            <strong>{t("update.newVersion", { version: data.latest })}</strong>
+            {data.mandatory ? ` · ${t("update.mandatory")}` : data.critical ? ` · ${t("update.critical")}` : ""}
+            {detail && <div style={{ fontSize: 12 }}>{detail}</div>}
+          </span>
+          <Link to="/settings?section=updates">{t("update.viewUpdate")}</Link>
+        </div>
+      }
+    />
   );
 }
 

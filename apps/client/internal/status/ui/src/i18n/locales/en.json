@@ -848,6 +848,7 @@
     "importFailed": "Import failed"
   },
   "update": {
+    "viewUpdate": "View update",
     "applyLostConnection": "The update has started; the client is restarting.",
     "applyNow": "Update now",
     "applying": "Updating — the client will restart shortly.",

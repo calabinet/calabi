@@ -80,6 +80,7 @@ type meshCopySession struct {
 	incoming string
 	files    []CopyFile
 	pending  *copyPending
+	delivery *copyDelivery
 }
 type CopySnapshot struct {
 	Session, PeerIP, Offer string
@@ -593,6 +594,11 @@ func (a *Agent) serveMeshCopy(g Grant, w http.ResponseWriter, r *http.Request) {
 	case "close":
 		a.dropCopyLocked()
 	case "offer":
+		if s.delivery != nil && s.delivery.State == "receiving" {
+			a.copyMu.Unlock()
+			fail(w, 409, "file delivery in progress")
+			return
+		}
 		if !validID(m.Offer) || !validateCopyFiles(m.Files) {
 			a.copyMu.Unlock()
 			fail(w, 400, "invalid file manifest")
@@ -604,6 +610,9 @@ func (a *Agent) serveMeshCopy(g Grant, w http.ResponseWriter, r *http.Request) {
 		}
 		s.incoming = m.Offer
 		s.files = m.Files
+	case "save", "save_status", "save_cancel":
+		a.serveCopyDelivery(w, r, s, m)
+		return // serveCopyDelivery releases copyMu before doing any I/O.
 	case "cancel":
 		if s.sourceID == m.Offer {
 			for _, f := range s.sources {

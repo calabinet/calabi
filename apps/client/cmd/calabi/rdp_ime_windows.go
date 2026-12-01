@@ -326,6 +326,9 @@ type rdpIMETapDiag struct {
 }
 
 type rdpIMEDiagnostics struct {
+	CaptionCapable   bool           `json:"caption_capable"`
+	CaptionMinimize  [4]uint16      `json:"caption_minimize"`
+	CaptionClose     [4]uint16      `json:"caption_close"`
 	UpdatedUnixMs    int64          `json:"updated_unix_ms"`
 	AgentMode        string         `json:"agent_mode,omitempty"`
 	UIAccess         bool           `json:"ui_access"`
@@ -1353,6 +1356,35 @@ type tapHitProbeResult struct {
 	hitCaretAct   bool
 }
 
+// Only Chromium container focus needs this workaround. Explorer exposes file
+// labels as Edit under ElementFromPoint even while focus remains on ListItem;
+// their rename capability is not evidence of an active text editor.
+func rdpTapFallbackAllowed(class string, focusedCtrl int32) bool {
+	if !isChromiumWindowClass(class) {
+		return false
+	}
+	switch focusedCtrl {
+	case uiaControlTypeWindow, uiaControlTypePane, uiaControlTypeCustom, uiaControlTypeGroup, uiaControlTypeDocument:
+		return true
+	default:
+		return false
+	}
+}
+
+// Explorer can keep UIA focus on ListItem during genuine rename. Accept its
+// native Edit only when the active caret belongs to that exact focused window
+// and this tap is inside its actual Win32 bounds, not a virtual filename label.
+func rdpNativeEditTapAllowed(class string, hasCaret bool, focus, caret uintptr, rc win32Rect, pt win32Point) bool {
+	return rdpNativeEditFocused(class, hasCaret, focus, caret) &&
+		rc.Right > rc.Left && rc.Bottom > rc.Top && pt.X >= rc.Left && pt.X < rc.Right && pt.Y >= rc.Top && pt.Y < rc.Bottom
+}
+
+func rdpNativeEditFocused(class string, hasCaret bool, focus, caret uintptr) bool {
+	class = strings.ToLower(class)
+	editClass := class == "edit" || strings.HasPrefix(class, "richedit") || strings.HasPrefix(class, "windowsforms10.edit.")
+	return editClass && hasCaret && focus != 0 && focus == caret
+}
+
 // probeTapEditableElement resolves the UIA element directly under a client TAP
 // and walks up to 5 ancestors via ControlViewWalker. This catches Electron/VS Code
 // webview inputs where GetFocusedElement stays stuck on the outer Window (50032)
@@ -1460,6 +1492,13 @@ func (p *uiaFocusProbe) QueryAt(tapPt win32Point, hasTapPt bool) rdpFocusSnapsho
 	fgWnd, _, _ := rdpIMEGetForegroundWnd.Call()
 	fgClass := windowClassName(fgWnd)
 	hwndFocusClass := windowClassName(gui.HwndFocus)
+	nativeEditFocused := false
+	var nativeEditBounds win32Rect
+	if gui.HwndActive == fgWnd && rdpNativeEditFocused(hwndFocusClass, hasCaret, gui.HwndFocus, gui.HwndCaret) {
+		if ok, _, _ := rdpIMEGetWindowRect.Call(gui.HwndFocus, uintptr(unsafe.Pointer(&nativeEditBounds))); ok != 0 {
+			nativeEditFocused = nativeEditBounds.Right > nativeEditBounds.Left && nativeEditBounds.Bottom > nativeEditBounds.Top
+		}
+	}
 	wakeState := p.wakeChromiumAccessibility(fgWnd, fgClass, false)
 	vx, vy, vw, vh := virtualScreenRect()
 
@@ -1588,7 +1627,15 @@ func (p *uiaFocusProbe) QueryAt(tapPt win32Point, hasTapPt bool) rdpFocusSnapsho
 					}
 					populateGeometry(&snap, useHasCaretPt, useCaretPt, hasBounds, rc, vx, vy, vw, vh)
 					snap.PointerInInput, hitCtrlType = p.isPointInFocusedElement(elem, hasBounds, rc, probePt, hasProbePt)
-				} else if hasTapPt {
+				} else if nativeEditFocused {
+					// Native rename can retain ListItem UIA focus even while its real
+					// Edit owns the caret. Keep that focus after the tap-settle interval.
+					snap.Editing = true
+					snap.FocusKey = fmt.Sprintf("%x|native:%x", fgWnd, gui.HwndFocus)
+					populateGeometry(&snap, hasCaretPt, caretPt, true, nativeEditBounds, vx, vy, vw, vh)
+					snap.PointerInInput = hasProbePt && rdpNativeEditTapAllowed(hwndFocusClass, hasCaret, gui.HwndFocus, gui.HwndCaret, nativeEditBounds, probePt)
+					hitCtrlType = uiaControlTypeEdit
+				} else if hasTapPt && rdpTapFallbackAllowed(fgClass, info.ctrlType) {
 					// When GetFocusedElement stays on a container (e.g. Electron Window 50032),
 					// inspect ElementFromPoint(tapPt) and its ancestor chain directly.
 					res := p.probeTapEditableElement(tapPt)
@@ -1774,8 +1821,12 @@ func serveRDPInputFocusChannel(ctx context.Context, session uint32, channel uint
 		at      time.Time
 	}
 	var pendingTap pendingTapState
+	var captionCapable bool
+	var captionProbe rdpCaptionProbe
+	var captionSentAt time.Time
+	var lastCaption rdpCaptionLayout
 
-	writePacket := func(pkt [rdpIMEPacketSize]byte) bool {
+	writePacket := func(pkt []byte) bool {
 		var written uint32
 		ok, _, _ := copyChannelWrite.Call(channel, uintptr(unsafe.Pointer(&pkt[0])), uintptr(len(pkt)), uintptr(unsafe.Pointer(&written)))
 		return ok != 0 && written == uint32(len(pkt))
@@ -1801,7 +1852,15 @@ func serveRDPInputFocusChannel(ctx context.Context, session uint32, channel uint
 			pendingTap.settled = true
 		}
 		pkt, changed := tracker.StepWithAck(snap, tapAck)
+		var captions rdpCaptionLayout
+		if captionCapable {
+			captions = captionProbe.query()
+			changed = changed || captions != lastCaption || time.Since(captionSentAt) >= 500*time.Millisecond
+		}
 		diag := probe.lastDiag
+		diag.CaptionCapable = captionCapable
+		diag.CaptionMinimize = captions.Minimize
+		diag.CaptionClose = captions.Close
 		diag.Seq = tracker.seq
 		diag.TapAck = tapAck
 		if useTap && probe.lastTapDiag != nil {
@@ -1813,7 +1872,14 @@ func serveRDPInputFocusChannel(ctx context.Context, session uint32, channel uint
 		}
 		recordRDPIMEDiagnostics(diag)
 		if changed {
-			return writePacket(pkt)
+			// Tracker returns an empty packet when only metadata changed.
+			if captionCapable {
+				pkt = encodeRDPIMEEvent(snap, tracker.seq, tapAck)
+				captionSentAt = time.Now()
+				lastCaption = captions
+				return writePacket(encodeRDPCaptionPacket(pkt, captions))
+			}
+			return writePacket(pkt[:])
 		}
 		return true
 	}
@@ -1832,6 +1898,10 @@ func serveRDPInputFocusChannel(ctx context.Context, session uint32, channel uint
 		if ok != 0 && readLen >= rdpIMETapPacketSize {
 			// Process the latest complete 8-byte tap packet if multiple arrived together.
 			for off := 0; off+rdpIMETapPacketSize <= int(readLen); off += rdpIMETapPacketSize {
+				if rdpCaptionCapabilities(readBuf[off : off+rdpIMETapPacketSize]) {
+					captionCapable = true
+					continue
+				}
 				if req, valid := decodeRDPIMETap(readBuf[off : off+rdpIMETapPacketSize]); valid {
 					vx, vy, vw, vh := virtualScreenRect()
 					if pt, okPt := denormalizeScreenPoint(req.NormX, req.NormY, vx, vy, vw, vh); okPt {

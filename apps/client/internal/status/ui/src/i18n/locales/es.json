@@ -848,6 +848,7 @@
     "importFailed": "Error al importar"
   },
   "update": {
+    "viewUpdate": "Ver actualización",
     "applyLostConnection": "La actualización ha comenzado; el cliente se está reiniciando.",
     "applyNow": "Actualizar ahora",
     "applying": "Actualizando: el cliente se reiniciará en breve.",

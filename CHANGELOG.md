@@ -10,6 +10,13 @@ build manifest that ties them to a source commit are on the
 This file starts at 1.8.0. Earlier releases have their artifacts and
 verification instructions on the releases page, but no written changelog.
 
+## 2.12.0 — 2026-11-30
+
+- **Added:** The local console shows a persistent new-version notice with a direct link to update settings, including security, required and installation states.
+- **Added:** Windows remote desktop hosts can receive an explicitly sent Android file directly into Downloads/Calabi, with transfer progress, cancellation and protection against overwriting existing files. Upgrade the Android app to 3.4.0 and the Windows desktop app to 3.5.0 together.
+- **Added:** Compatible Android clients can use native Windows minimize and close controls in applications whose title bars do not handle native touch reliably.
+- **Fixed:** Selecting files in Windows Explorer no longer briefly opens the Android keyboard, while rename, address, search and actual text fields retain keyboard support.
+
 ## 2.11.0 — 2026-11-29
 
 ### Mesh and diagnostics

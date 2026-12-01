@@ -34,12 +34,13 @@ type Grant struct {
 	Assistance         bool   `json:"assistance,omitempty"`
 }
 type AgentConfig struct {
-	ClipboardPeer   func(Grant) bool // legacy clipboard transport
-	MeshCopyPeer    func(Grant, bool, uint16) (allowed, bindSession bool)
-	MeshCopyBinding func(port uint16, token string) bool // proof over the host's live RDP channel
-	AssistDenialLog func(netip.Addr, string)
-	HandshakeLookup func(netip.Addr) (Grant, error)
-	HandshakeLog    func(netip.Addr, string, bool)
+	ClipboardPeer         func(Grant) bool // legacy clipboard transport
+	MeshCopyPeer          func(Grant, bool, uint16) (allowed, bindSession bool)
+	MeshCopyBinding       func(port uint16, token string) bool // proof over the host's live RDP channel
+	CopyDownloadDirectory func() (string, error)               // ordinary-user host only; never supplied by a peer
+	AssistDenialLog       func(netip.Addr, string)
+	HandshakeLookup       func(netip.Addr) (Grant, error)
+	HandshakeLog          func(netip.Addr, string, bool)
 	// Optional ordinary-user service, dispatched only after the peer and ACL checks.
 	Assist    func(context.Context, Grant, http.ResponseWriter, *http.Request)
 	Authority func() bool // optional OS-user lease check; no HTTP token can substitute for it

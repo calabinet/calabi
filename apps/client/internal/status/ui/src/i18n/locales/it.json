@@ -848,6 +848,7 @@
     "importFailed": "Importazione fallita"
   },
   "update": {
+    "viewUpdate": "Visualizza aggiornamento",
     "applyLostConnection": "L'aggiornamento è iniziato; il client si sta riavviando.",
     "applyNow": "Aggiorna ora",
     "applying": "Aggiornamento in corso: il client si riavvierà a breve.",

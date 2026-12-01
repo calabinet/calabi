@@ -848,6 +848,7 @@
     "importFailed": "Import fehlgeschlagen"
   },
   "update": {
+    "viewUpdate": "Update ansehen",
     "applyLostConnection": "Das Update wurde gestartet; der Client startet neu.",
     "applyNow": "Jetzt aktualisieren",
     "applying": "Update läuft – der Client startet gleich neu.",

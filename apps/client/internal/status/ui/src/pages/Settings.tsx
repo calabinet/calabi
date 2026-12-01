@@ -24,7 +24,8 @@ import {
 } from "antd";
 import type { UploadFile } from "antd";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useProductInfo } from "../hooks/use-product-info";
 import { api } from "../api/client";
 import { UpdatePanel, useUpdateInfo } from "../components/UpdateNotice";
@@ -47,6 +48,13 @@ export default function Settings() {
   // never disagree about whether there is anything to show.
   const { data: updateInfo } = useUpdateInfo();
   const hasUpdates = !!updateInfo;
+  const [searchParams] = useSearchParams();
+  const updateCard = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (hasUpdates && searchParams.get("section") === "updates") {
+      updateCard.current?.scrollIntoView({ block: "start" });
+    }
+  }, [hasUpdates, searchParams]);
   const { data: health } = useQuery<Healthz>({
     queryKey: ["healthz"],
     queryFn: api.healthz,
@@ -188,7 +196,7 @@ export default function Settings() {
           build, updates disabled, or a client older than /v1/update) — so the
           card only appears where it means something. */}
       {hasUpdates && (
-        <Card title={t("update.status")} size="small">
+        <Card ref={updateCard} title={t("update.status")} size="small">
           <UpdatePanel />
         </Card>
       )}

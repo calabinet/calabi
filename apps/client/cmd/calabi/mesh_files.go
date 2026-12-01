@@ -400,7 +400,8 @@ func (d *desktopFileAgent) ensure() (*filetransfer.Workspace, error) {
 		host.Serve(ctx, g.DeviceKey, label, w, r)
 	}
 	w, err = filetransfer.NewWorkspace(filetransfer.AgentConfig{ClipboardPeer: d.clipboardPeer, MeshCopyPeer: d.meshCopyPeer,
-		MeshCopyBinding: verifyRDPCopyBinding, AssistDenialLog: func(ip netip.Addr, reason string) { d.recordPeerEvent(ip, reason, "assist_http", "WARN") },
+		CopyDownloadDirectory: rdpCopyDownloadDirectory,
+		MeshCopyBinding:       verifyRDPCopyBinding, AssistDenialLog: func(ip netip.Addr, reason string) { d.recordPeerEvent(ip, reason, "assist_http", "WARN") },
 		HandshakeLookup: lookup, HandshakeLog: d.recordHandshake, Assist: serveAssist, Authority: authority, Identity: d.identity,
 		Directory: dir, Scope: scope, LocalIP: local, Port: 17401, Kbps: filetransfer.DefaultDeviceKbps, MaxBytes: 8 << 30, Resolve: resolve, Incoming: incoming})
 	if err != nil {

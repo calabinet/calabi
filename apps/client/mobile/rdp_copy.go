@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/netip"
 	"os"
 	"sync"
@@ -16,14 +17,17 @@ import (
 )
 
 type rdpCopyLease struct {
-	key       string
-	ctx       context.Context
-	cancel    context.CancelFunc
-	verified  atomic.Bool
-	mu        sync.Mutex
-	agent     *filetransfer.Agent
-	id        string
-	receiving atomic.Bool
+	key             string
+	ctx             context.Context
+	cancel          context.CancelFunc
+	verified        atomic.Bool
+	mu              sync.Mutex
+	agent           *filetransfer.Agent
+	id              string
+	receiving       atomic.Bool
+	preparing       atomic.Bool
+	preparedBytes   atomic.Int64
+	preparationSize atomic.Int64
 }
 
 func newRDPCopyLease() (*rdpCopyLease, error) {
@@ -99,9 +103,12 @@ func (c *Core) RdpCopyPoll(token string) (string, error) {
 		return "", filetransfer.ErrCopySessionEnded
 	}
 	b, err := json.Marshal(struct {
-		Offer string                  `json:"offer"`
-		Files []filetransfer.CopyFile `json:"files"`
-	}{snapshot.Offer, snapshot.Files})
+		Offer           string                  `json:"offer"`
+		Files           []filetransfer.CopyFile `json:"files"`
+		Preparing       bool                    `json:"preparing"`
+		PreparedBytes   int64                   `json:"prepared_bytes"`
+		PreparationSize int64                   `json:"preparation_size"`
+	}{snapshot.Offer, snapshot.Files, l.preparing.Load(), l.preparedBytes.Load(), l.preparationSize.Load()})
 	return string(b), err
 }
 
@@ -136,7 +143,27 @@ func (c *Core) RdpCopyOffer(token, name string, fd int32) error {
 	}
 	stop := context.AfterFunc(l.ctx, func() { _ = src.Close() })
 	defer stop()
-	return agent.CopyOfferDocument(l.ctx, id, name, src)
+	if !l.preparing.CompareAndSwap(false, true) {
+		return errors.New("another file is being prepared")
+	}
+	defer l.preparing.Store(false)
+	l.preparedBytes.Store(0)
+	l.preparationSize.Store(0)
+	if st, e := src.Stat(); e == nil && st.Mode().IsRegular() {
+		l.preparationSize.Store(st.Size())
+	}
+	return agent.CopyOfferDocument(l.ctx, id, name, &rdpPreparationReader{src, l})
+}
+
+type rdpPreparationReader struct {
+	source io.Reader
+	lease  *rdpCopyLease
+}
+
+func (r *rdpPreparationReader) Read(p []byte) (int, error) {
+	n, err := r.source.Read(p)
+	r.lease.preparedBytes.Add(int64(n))
+	return n, err
 }
 
 // RdpCopySave writes a selected Windows clipboard file to a user-chosen document.

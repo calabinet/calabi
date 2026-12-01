@@ -41,6 +41,7 @@ import { useEffect, useMemo } from "react";
 import { Link, Outlet, useLocation } from "react-router-dom";
 import { api } from "../api/client";
 import Logo from "./Logo";
+import { UpdateBanner } from "./UpdateNotice";
 import { useAppearance } from "../theme/appearance";
 import { SelfHostedBanners, serverHost, useLeaveSelfHosted, useSelfHosted } from "./SelfHosted";
 import type {
@@ -1124,6 +1125,7 @@ export default function Layout() {
               )}
           </Space>
         </Header>
+        <UpdateBanner />
         <Content
           className={`calabi-content${active === "overview" ? " overview-content" : ""}`}
           style={{
