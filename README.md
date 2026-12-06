@@ -83,10 +83,9 @@ managed edge fleet across regions, team access control, usage and billing, and
 a web console. That part is a separate product and is not in this repository.
 
 <p align="center">
-  <a href="https://download.calabi.net/video/intro/v3/intro-16x9.en.mp4"><img src="docs/images/intro-cover.en.jpg" width="720" alt="The hosted platform in one minute (video, 69 seconds)"></a>
+  <img src="docs/images/manager-mesh.en.png" width="800" alt="Calabi Manager — Mesh network overview">
   <br>
-  <sub>The hosted platform in one minute — <a href="https://download.calabi.net/video/intro/v3/intro-16x9.en.mp4">watch the film</a> (69 seconds, with sound).<br>
-  It shows calabi.net, where a device signs in. On your own server a device joins with an invite.</sub>
+  <sub><code>calabi-manager</code> — optional web UI for your self-hosted server: mesh overview, subnet &amp; service approvals, devices, endpoints, and invites.</sub>
 </p>
 
 ---
@@ -108,18 +107,30 @@ each device.
 
 ## Your server
 
-- **Invites** — `calabi-coord invite` prints a `calabi://join` link, a QR code,
+- **Invites** — `calabi-coord invite` (or the **Invites** page in `calabi-manager`) creates a `calabi://join` link, a QR code,
   and the same as a `calabi join` command line. By default an invite admits one
   device, for 24 hours.
 - **Joining is the sign-in** — the coordinator tells a device where the edge is
   and signs the grant the edge lets it in with. A grant lasts an hour, and the
   device renews it.
-- **Devices** — `calabi-coord device list | approve | disable | enable |
-  delete`. A device you disable or delete is refused by the coordinator at once,
+- **Devices** — manage devices from `calabi-coord device list | approve | disable | enable |
+  delete` or in `calabi-manager`. A device you disable or delete is refused by the coordinator at once,
   and by the edge when its grant runs out, within the hour.
 - **Endpoints and traffic in one place** — every joined daemon reports its
   endpoints to the coordinator, which, with a database, keeps their traffic by
-  the hour for 92 days. The phone and the console show both.
+  the hour for 92 days. The phone, the local console, and `calabi-manager` show them.
+
+## Web administration (`calabi-manager`)
+
+`calabi-manager` is an optional single-binary web UI that runs alongside `calabi-coord` for day-to-day server administration from a browser:
+
+- **Mesh overview & live status** — see online devices, approved subnets, confirmed services with reachability checks, pending approval alerts, and monthly endpoint traffic in one view.
+- **Devices** — approve newly joined devices, rename them, edit `tag:*` labels, disable or re-enable mesh access or the whole device, review exit-device authorization, and delete devices.
+- **Subnets & host aliases** — with `CALABI_COORD_SELFHOST_ROUTE_POLICY=managed`, approve or revoke advertised LAN subnet routes individually, and approve per-host `/32` stand-in addresses when LAN ranges overlap.
+- **Services** — confirm or unconfirm services declared by devices, check their mesh reachability, and add or remove admin-managed service entries.
+- **Endpoints** — inspect all reported endpoints and 30-day traffic, purge stale offline records, toggle global endpoint publishing, set a per-device endpoint cap, or block endpoint publishing per device.
+- **Invites** — issue single-use, multi-use, or reusable invites with expiry and preset tags, copy the `calabi://join` URL or `calabi join` command, scan the QR code on mobile, and revoke invites at any time.
+- **Policies & account security** — configure device-approval and subnet auto-approval policies, set the alias pool budget, change the administrator password, and sign out other browser sessions.
 
 ## Endpoints
 
@@ -260,9 +271,18 @@ After joining, the client's daemon is running. Its console at
 endpoints keep working with the mesh off. There is no token to copy and no edge
 certificate to confirm: the coordinator provides both.
 
-**Full guide** — running the binaries without Docker, every coordinator and edge
-setting, per-endpoint security policy, servers and fleets that join from a config
-file, the `:7400` console, ACLs, subnet routers and exit devices:
+To enable the `calabi-manager` web UI alongside your server, add `COMPOSE_PROFILES=manager` and `CALABI_COORD_SELFHOST_ROUTE_POLICY=managed` to `.env`, then initialize the administrator password:
+
+```bash
+docker compose up -d
+docker compose exec manager calabi-manager init-admin
+```
+
+By default `calabi-manager` listens on `127.0.0.1:9510` (reach it via SSH port forwarding, an HTTPS reverse proxy, or bind it to a trusted LAN interface).
+
+**Full guide** — running the binaries without Docker, every coordinator, edge
+and manager setting, per-endpoint security policy, servers and fleets that join from a config
+file, the `:7400` console, subnet routers and exit devices:
 see **[docs/self-hosting.md](docs/self-hosting.md)**.
 
 ---
@@ -325,7 +345,7 @@ another directory gives a different library.
 
 ## Contributing
 
-Issues and patches to the edge, the client, the coordinator and the local console
+Issues and patches to the edge, the client, the coordinator, `calabi-manager` and the local console
 are welcome. Desktop, Android, and OpenWrt changes belong in their respective
 repositories. Every commit needs a **DCO** sign-off (Developer
 Certificate of Origin); there is no CLA:
@@ -336,7 +356,7 @@ git commit -s -m "your message"
 
 - **[CONTRIBUTING.md](CONTRIBUTING.md)** — what belongs here, and how a pull
   request reaches the released binaries.
-- **[DEVELOPMENT.md](DEVELOPMENT.md)** — build the three programs and run them
+- **[DEVELOPMENT.md](DEVELOPMENT.md)** — build the programs and run them
   against each other on one machine, with no account and no external address.
 - **[SECURITY.md](SECURITY.md)** — reporting a vulnerability. Privately, never
   as an issue.

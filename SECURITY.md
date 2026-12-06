@@ -17,9 +17,9 @@ the advisory all the way to publication.
 
 - What the flaw is, and what an attacker gets from it.
 - Which component: the client (`calabi`), the edge (`calabi-edge`), the
-  coordinator (`calabi-coord`), the shared mobile core, or a desktop/Android application. For an application, include its repository and product version.
+  coordinator (`calabi-coord`), the self-hosted web manager (`calabi-manager`), the shared mobile core, or a desktop/Android application. For an application, include its repository and product version.
 - The version (`calabi version`, `calabi-edge -version`, `calabi-coord
-  -version`) or the commit.
+  -version`, `calabi-manager -version`) or the commit.
 - Whether it applies to a self-hosted server, to `calabi.net`, or to both.
 - Steps to reproduce, and a proof of concept if you have one.
 
@@ -44,7 +44,7 @@ We do not run a paid bug bounty.
 ## Scope
 
 **In scope** — everything in this repository: the client and its local console,
-the edge, the coordinator, the shared Go mobile interface, and the core release artifacts and their
+the edge, the coordinator, `calabi-manager`, the shared Go mobile interface, and the core release artifacts and their
 signatures.
 
 The independently maintained [desktop application](https://github.com/calabinet/calabi-desktop), [Android application](https://github.com/calabinet/calabi-android), and [OpenWrt packages](https://github.com/calabinet/calabi-openwrt) are also covered by this reporting policy. Include the affected repository when reporting an application or package issue.

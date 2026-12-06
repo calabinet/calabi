@@ -70,7 +70,7 @@ Calabi 做两件事，都跑在你自己的服务器上：
 
 ### 这个仓库里有什么
 
-数据面：`calabi` 客户端、`calabi-edge` 数据节点、`calabi-coord` 协调器。
+数据面：`calabi` 客户端、`calabi-edge` 数据节点、`calabi-coord` 协调器，以及可选的 `calabi-manager` 网页管理台。
 在自己的机器上跑端点和组网所需要的东西，这里都有。自建时不需要账号，也不连我们的任何服务。
 
 桌面版、Android 与 OpenWrt 客户端分别在 [calabi-desktop](https://github.com/calabinet/calabi-desktop)、[calabi-android](https://github.com/calabinet/calabi-android) 和 [calabi-openwrt](https://github.com/calabinet/calabi-openwrt) 维护，各自使用独立版本和 Release。
@@ -80,10 +80,9 @@ Calabi 做两件事，都跑在你自己的服务器上：
 那部分是另一个产品，不在这个仓库里。
 
 <p align="center">
-  <a href="https://download.calabi.net/video/intro/v3/intro-16x9.zh-CN.mp4"><img src="docs/images/intro-cover.zh-CN.jpg" width="720" alt="一分钟看托管平台（视频，69 秒）"></a>
+  <img src="docs/images/manager-mesh.zh-CN.png" width="800" alt="Calabi Manager — 组网管理页面">
   <br>
-  <sub>一分钟看托管平台——<a href="https://download.calabi.net/video/intro/v3/intro-16x9.zh-CN.mp4">看片子</a>（69 秒，有声音）。<br>
-  片中是 calabi.net 上的用法，设备靠登录加入；在你自己的服务器上，设备用邀请入网。</sub>
+  <sub><code>calabi-manager</code> —— 自建服务器的可选网页管理台：一屏查看组网概览，管理设备、子网与服务审批、端点和邀请。</sub>
 </p>
 
 ---
@@ -104,14 +103,26 @@ Calabi 做两件事，都跑在你自己的服务器上：
 
 ## 你的服务器
 
-- **邀请**——`calabi-coord invite` 打印一条 `calabi://join` 链接、一个二维码，以及等价的
+- **邀请**——`calabi-coord invite`（或在 `calabi-manager` 的「邀请」页）生成一条 `calabi://join` 链接、一个二维码，以及等价的
   `calabi join` 命令行。默认一份邀请放进一台设备，24 小时内有效。
 - **入网就是登录**——协调器告诉设备边缘节点在哪，并签发边缘节点放它进来所认的凭证。
   凭证有效期一小时，设备自己续。
-- **设备**——`calabi-coord device list | approve | disable | enable | delete`。
+- **设备**——可通过 `calabi-coord device list | approve | disable | enable | delete` 或 `calabi-manager` 管理设备。
   停用或删除的设备，协调器立刻拒绝；边缘节点在它的凭证到期时拒绝，最长一小时。
 - **端点和流量集中在一处**——每个入网的守护进程把自己的端点报给协调器；协调器有数据库时
-  按小时记下它们的流量，保留 92 天。手机和控制台都能看。
+  按小时记下它们的流量，保留 92 天。手机、本地控制台和 `calabi-manager` 都能查看。
+
+## 网页管理台（`calabi-manager`）
+
+`calabi-manager` 是与 `calabi-coord` 配套的可选单二进制网页管理台，可在浏览器中完成自建服务器的日常运维：
+
+- **组网概览与运行状态**——一屏查看在线设备、已批准子网、已确认服务及可达性状态、待审批提醒，以及端点运行概况和本月流量。
+- **设备管理**——审批新入网设备、重命名、编辑 `tag:*` 标签、单独停用或恢复组网连接、停用/恢复或删除整台设备，以及审核出口设备授权。
+- **子网与主机替身审批**——配合 `CALABI_COORD_SELFHOST_ROUTE_POLICY=managed`，逐条批准或撤销设备声明的局域网子网路由；当多地局域网网段冲突时，可按单台主机审批固定替身地址（`/32`）。
+- **组网服务管理**——确认或取消确认设备声明的内部服务并查看可达性探测结果，也可由管理员直接添加和删除服务记录。
+- **端点管理与权限控制**——查看全网设备上报的端点列表与近 30 天流量、清理离线残留记录，支持全局开关、单设备最大端点数限制，以及按设备禁止或恢复端点发布。
+- **邀请与二维码**——在网页端生成一次性、限次或可复用的入网邀请（可设有效期和预设标签），一键复制加入链接或命令、移动端扫码入网，并可随时撤销。
+- **审批策略与账号安全**——持久化配置「新设备入网需审批」「自动批准普通子网路由」和替身地址池预算；支持在网页内修改管理员密码及注销其他浏览器会话。
 
 ## 端点
 
@@ -236,8 +247,17 @@ ping 100.64.0.2                  # 另一台设备，走 WireGuard
 入网后，客户端的守护进程就在运行。在它的控制台 `http://127.0.0.1:7400` 里可以新建端点、开关组网；组网关着时端点照常。
 不用抄 token，也不用确认边缘节点的证书：两者都由协调器提供。
 
-**完整文档**——不用 Docker 直接跑程序、协调器和边缘节点的每一项设置、按端点的安全策略、用配置文件自动入网的
-服务器和批量设备、`:7400` 控制台、ACL、子网路由和出口设备：见
+如需启用 `calabi-manager` 网页管理台，在 `.env` 中加入 `COMPOSE_PROFILES=manager` 和 `CALABI_COORD_SELFHOST_ROUTE_POLICY=managed`，然后初始化管理员密码：
+
+```bash
+docker compose up -d
+docker compose exec manager calabi-manager init-admin
+```
+
+`calabi-manager` 默认监听 `127.0.0.1:9510`，可通过 SSH 端口转发、HTTPS 反向代理或绑定受信任的局域网地址访问。
+
+**完整文档**——不用 Docker 直接跑程序、协调器/边缘节点/管理台的每一项设置、按端点的安全策略、用配置文件自动入网的
+服务器和批量设备、`:7400` 控制台、子网路由和出口设备：见
 **[docs/self-hosting.zh-CN.md](docs/self-hosting.zh-CN.md)**（英文版：[self-hosting.md](docs/self-hosting.md)）。
 
 ---
@@ -288,7 +308,7 @@ bash scripts/verify-reproducible-build.sh build-manifest.json
 
 ## 参与贡献
 
-欢迎给边缘节点、客户端、协调器和本地控制台提 issue 和补丁。桌面、Android 与 OpenWrt 的改动请提交到对应客户端仓库。每个 commit 都要带
+欢迎给边缘节点、客户端、协调器、`calabi-manager` 和本地控制台提 issue 和补丁。桌面、Android 与 OpenWrt 的改动请提交到对应客户端仓库。每个 commit 都要带
 **DCO** 签名（开发者原创声明），不需要签 CLA：
 
 ```bash
@@ -296,7 +316,7 @@ git commit -s -m "your message"
 ```
 
 - **[CONTRIBUTING.md](CONTRIBUTING.md)**——这里收什么改动，以及一个 PR 怎么进到发布的二进制里。
-- **[DEVELOPMENT.md](DEVELOPMENT.md)**——在一台机器上把三个程序编出来跑通，不需要账号，也不需要外部地址。
+- **[DEVELOPMENT.md](DEVELOPMENT.md)**——在一台机器上把这些程序编出来跑通，不需要账号，也不需要外部地址。
 - **[SECURITY.md](SECURITY.md)**——怎么报告安全漏洞。走私下渠道，别开 issue。
 
 每个 PR 上，CI 都会在 Linux、macOS 和 Windows 上构建、检查并跑测试，也会检查签名。

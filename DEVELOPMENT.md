@@ -1,6 +1,6 @@
 # Developing Calabi
 
-How to build the three programs and run them against each other on one machine
+How to build the programs (`calabi`, `calabi-edge`, `calabi-coord`, and optional `calabi-manager`) and run them against each other on one machine
 — no account, no public address, no DNS. That is the loop for changing code and
 seeing the result.
 
@@ -9,8 +9,8 @@ real server, see [docs/self-hosting.md](docs/self-hosting.md).
 
 ## What you need
 
-**Go 1.25 or newer.** Nothing else for the client, the edge and the
-coordinator. The Android app and the desktop shell need more — see
+**Go 1.25 or newer.** Nothing else for the client, the edge, the
+coordinator, and `calabi-manager`. The Android app and the desktop shell need more — see
 [below](#the-android-app-and-the-desktop-shell).
 
 On Windows, run the shell commands here in Git Bash, and add `.exe` to the
@@ -19,15 +19,16 @@ binary names.
 ## Build
 
 ```bash
-make build          # → bin/calabi, bin/calabi-edge, bin/calabi-coord
+make build          # → bin/calabi, bin/calabi-edge, bin/calabi-coord, bin/calabi-manager
 ```
 
 Or one at a time:
 
 ```bash
-( cd apps/client       && go build -o ../../bin/calabi       ./cmd/calabi )
-( cd apps/calabi-edge  && go build -o ../../bin/calabi-edge  ./cmd/calabi-edge )
-( cd apps/calabi-coord && go build -o ../../bin/calabi-coord ./cmd/calabi-coord )
+( cd apps/client         && go build -o ../../bin/calabi         ./cmd/calabi )
+( cd apps/calabi-edge    && go build -o ../../bin/calabi-edge    ./cmd/calabi-edge )
+( cd apps/calabi-coord   && go build -o ../../bin/calabi-coord   ./cmd/calabi-coord )
+( cd apps/calabi-manager && go build -o ../../bin/calabi-manager ./cmd/calabi-manager )
 ```
 
 On Windows, use PowerShell 7 and the shared build runner instead of direct Go compilation:
@@ -36,14 +37,15 @@ On Windows, use PowerShell 7 and the shared build runner instead of direct Go co
 pwsh -NoProfile -File scripts/dev/build.ps1 go build -o bin/calabi.exe ./apps/client/cmd/calabi
 pwsh -NoProfile -File scripts/dev/build.ps1 go build -o bin/calabi-edge.exe ./apps/calabi-edge/cmd/calabi-edge
 pwsh -NoProfile -File scripts/dev/build.ps1 go build -o bin/calabi-coord.exe ./apps/calabi-coord/cmd/calabi-coord
+pwsh -NoProfile -File scripts/dev/build.ps1 go build -o bin/calabi-manager.exe ./apps/calabi-manager/cmd/calabi-manager
 ```
 
 Use the same runner for `go vet` and `go test` on Windows. The runtime examples below can be run in Git Bash with the `.exe` binary names.
 
-## Run all three on one machine
+## Run on one machine
 
 The coordinator hands out identities, the edge serves endpoints, the client joins
-and opens one. Every address below is `127.0.0.1`.
+and opens one, and `calabi-manager` (optional) provides browser administration. Every address below is `127.0.0.1`.
 
 ### 1. A directory to work in
 
@@ -52,7 +54,7 @@ their own and run everything from it:
 
 ```bash
 mkdir -p ~/calabi-dev && cd ~/calabi-dev
-cp /path/to/calabi/bin/{calabi,calabi-edge,calabi-coord} .
+cp /path/to/calabi/bin/{calabi,calabi-edge,calabi-coord,calabi-manager} .
 ```
 
 ### 2. The edge's configuration and certificate
@@ -123,6 +125,21 @@ CALABI_COORD_IDENTITY_ADDR= \
 
 It is up when five listeners are reported: `control`, `http`, `https`, `sni`,
 `admin`.
+
+### 4b. Optional: `calabi-manager`
+
+To also run the browser administration UI against the local coordinator:
+
+```bash
+CALABI_MANAGER_DATA_DIR=./manager-data ./calabi-manager init-admin
+CALABI_MANAGER_COORD_ADDR=127.0.0.1:9500 \
+CALABI_MANAGER_COORD_TOKEN=dev-admin-token \
+CALABI_MANAGER_PUBLIC_ADDR=127.0.0.1:7012 \
+CALABI_MANAGER_DATA_DIR=./manager-data \
+./calabi-manager
+```
+
+Then open `http://127.0.0.1:9510`.
 
 ### 5. An invite
 

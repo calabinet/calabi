@@ -1,10 +1,10 @@
 # Contributing
 
 This repository is the open-source part of Calabi — the client, the edge, the
-coordinator, local console and shared Go mobile interface — under **Apache-2.0** (see `LICENSE`).
+coordinator, the optional self-hosted web manager (`calabi-manager`), the local console and shared Go mobile interface — under **Apache-2.0** (see `LICENSE`).
 Contributions are welcome. Desktop application changes belong in [calabi-desktop](https://github.com/calabinet/calabi-desktop), Android application changes belong in [calabi-android](https://github.com/calabinet/calabi-android), and OpenWrt package / LuCI changes belong in [calabi-openwrt](https://github.com/calabinet/calabi-openwrt).
 
-To build and run the three programs against each other on one machine, see
+To build and run the programs against each other on one machine, see
 **[DEVELOPMENT.md](DEVELOPMENT.md)**. To report a vulnerability, see
 **[SECURITY.md](SECURITY.md)** — not a public issue. Taking part here means
 following the **[Code of Conduct](CODE_OF_CONDUCT.md)**.
@@ -36,7 +36,7 @@ other, never by editing the mirror.
 
 **Accepted:**
 
-- Bug fixes in the client, the edge, the coordinator, or the local console.
+- Bug fixes in the client, the edge, the coordinator, `calabi-manager`, or the local console.
 - Support for a platform we do not test: a BSD, an architecture, a distribution
   with its own service manager, an unusual NAT or corporate proxy.
 - Packaging: Homebrew, Scoop, AUR, nixpkgs, `.deb`/`.rpm`, container recipes.
@@ -110,7 +110,7 @@ git rebase --signoff main && git push --force-with-lease
 ## Reporting issues
 
 Include your OS and architecture, the version (`calabi version`, and
-`calabi-edge` / `calabi-coord` if they are involved), whether you run your own
+`calabi-edge` / `calabi-coord` / `calabi-manager` if they are involved), whether you run your own
 server or use calabi.net, and the steps to reproduce.
 
 Quote log lines in full. The exact wording is what we search for, and it tells

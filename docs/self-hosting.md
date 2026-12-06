@@ -46,6 +46,7 @@ Official clients keep their own core or desktop product update channel when join
 - [The coordinator](#the-coordinator) — [its certificate](#the-coordinators-certificate)
 - [The edge](#the-edge) — [HTTPS](#https), [a relay on its own](#a-relay-on-its-own)
 - [Invites and devices](#invites-and-devices)
+- [Web administration (`calabi-manager`)](#web-administration-calabi-manager)
 - [Coordinator and edge on different machines](#coordinator-and-edge-on-different-machines)
 
 **Devices**
@@ -446,6 +447,50 @@ It prints a `calabi://join?…` link, a QR code, and the same as a
   admitted stay ([why](#why-does-revoking-a-key-not-remove-its-devices)).
 - The coordinator stores only a hash of each key, so a key is shown once, when
   it is made.
+
+---
+
+## Web administration (`calabi-manager`)
+
+`calabi-manager` is an optional single-binary web UI that talks to the coordinator's private mesh admin API (`CALABI_COORD_MESH_ADMIN_ADDR`). It lets you manage your self-hosted server from a browser:
+
+- **Mesh** — network overview and live status, individual subnet route and host stand-in (`/32`) approvals, device-declared and admin-added services with reachability checks, and persistent approval policies (require device approval, auto-approve subnets, alias pool budget).
+- **Endpoints** — view reported endpoints and 30-day traffic, purge stale offline records, toggle global endpoint publishing, set a per-device endpoint cap, or block endpoint publishing per device.
+- **Devices** — approve, rename, tag (`tag:*`), disable/enable mesh access or the whole device, review exit-device authorization, and delete devices.
+- **Invites & account** — create single-use, multi-use, or reusable invites with QR codes and revoke them; change the administrator password and sign out other browser sessions from the user menu (**Account & Security**).
+
+### Running the binary directly
+
+Initialize the administrator password once, then start `calabi-manager` alongside `calabi-coord` (set `CALABI_COORD_SELFHOST_ROUTE_POLICY=managed` on the coordinator to enforce route approvals):
+
+```bash
+CALABI_MANAGER_DATA_DIR=/var/lib/calabi-manager calabi-manager init-admin
+
+CALABI_MANAGER_ADDR=127.0.0.1:9510 \
+CALABI_MANAGER_COORD_ADDR=127.0.0.1:9500 \
+CALABI_MANAGER_COORD_TOKEN=<same token as CALABI_COORD_MESH_ADMIN_TOKEN> \
+CALABI_MANAGER_PUBLIC_ADDR=calabi.example.com:7012 \
+CALABI_MANAGER_DATA_DIR=/var/lib/calabi-manager \
+calabi-manager
+```
+
+| variable | default | what it sets |
+|---|---|---|
+| `CALABI_MANAGER_ADDR` | `127.0.0.1:9510` | HTTP listen address (keep on loopback behind SSH/HTTPS proxy, or bind to a trusted LAN IP) |
+| `CALABI_MANAGER_COORD_ADDR` | `127.0.0.1:9500` | coordinator mesh admin API address (falls back to `CALABI_COORD_MESH_ADMIN_ADDR`) |
+| `CALABI_MANAGER_COORD_TOKEN` | — (required) | coordinator admin token (falls back to `CALABI_COORD_MESH_ADMIN_TOKEN`) |
+| `CALABI_MANAGER_PUBLIC_ADDR` | — | coordinator address embedded in generated invite links and QR codes (falls back to `CALABI_COORD_PUBLIC_ADDR`) |
+| `CALABI_MANAGER_DATA_DIR` | `./manager-data` | stores administrator password hash and active sessions |
+| `CALABI_MANAGER_MESHNET_ID` | `1` | meshnet ID managed by this instance |
+| `CALABI_MANAGER_ALLOWED_ORIGINS` | — | comma-separated allowed `Origin` values when served behind an HTTPS reverse proxy (e.g. `https://manager.example.com`) |
+| `CALABI_MANAGER_COOKIE_SECURE` | `false` | set `true` when accessed over HTTPS |
+| `CALABI_MANAGER_SESSION_TTL` | `12h` | browser session lifetime (minimum `1m`) |
+
+To reset a forgotten password from the host (also signs out all active sessions):
+
+```bash
+CALABI_MANAGER_DATA_DIR=/var/lib/calabi-manager calabi-manager reset-password
+```
 
 ---
 

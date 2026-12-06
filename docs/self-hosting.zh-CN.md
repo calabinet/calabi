@@ -41,6 +41,7 @@
 - [协调器](#协调器)——[它的证书](#协调器的证书)
 - [边缘节点](#边缘节点)——[HTTPS](#https)、[单独一台中继](#单独一台中继)
 - [邀请和设备](#邀请和设备)
+- [网页管理台（`calabi-manager`）](#网页管理台calabi-manager)
 - [协调器和边缘节点分开部署](#协调器和边缘节点分开部署)
 
 **设备**
@@ -373,6 +374,50 @@ CALABI_EDGE_RELAY_LABEL=tokyo CALABI_EDGE_COORD_PUBKEY=<calabi-coord pubkey> \
 - **要移除设备，就停用或删除它。** 它立刻离开组网，端点在一小时内停止（[为什么](#凭证是什么)）。删除的设备要新的邀请才能回来。
 - **吊销密钥**只是不让新设备再用它入网，已经放进来的设备不受影响（[为什么](#为什么吊销密钥不会移除它放进来的设备)）。
 - 协调器只存每把密钥的哈希，所以密钥只在生成时显示一次。
+
+---
+
+## 网页管理台（`calabi-manager`）
+
+`calabi-manager` 是可选的单二进制网页管理台，通过协调器的私有管理接口（`CALABI_COORD_MESH_ADMIN_ADDR`）在浏览器中完成自建服务器日常管理：
+
+- **组网管理**——查看网络概览与运行状态、逐条审批子网路由与单主机替身地址（`/32`）、确认设备声明的服务或由管理员直接录入服务并查看可达性，以及持久化配置审批策略（新设备入网审批、自动批准普通子网、替身地址池预算）。
+- **端点管理**——查看已上报端点与近 30 天流量、清理离线残留记录、控制全局端点开关、限制单设备最大端点数，或按设备禁止/恢复端点发布。
+- **设备列表**——审批、重命名、编辑 `tag:*` 标签、单独停用/恢复组网或整台设备、审核出口设备授权与删除设备。
+- **邀请与账号安全**——生成一次性、限次或可复用邀请及移动端二维码、随时撤销邀请；在用户菜单的**账号与安全**中修改管理员密码或注销其他浏览器会话。
+
+### 直接运行二进制
+
+先初始化一次管理员密码，再与 `calabi-coord` 配套启动（协调器需设置 `CALABI_COORD_SELFHOST_ROUTE_POLICY=managed` 以启用路由审批策略）：
+
+```bash
+CALABI_MANAGER_DATA_DIR=/var/lib/calabi-manager calabi-manager init-admin
+
+CALABI_MANAGER_ADDR=127.0.0.1:9510 \
+CALABI_MANAGER_COORD_ADDR=127.0.0.1:9500 \
+CALABI_MANAGER_COORD_TOKEN=<与 CALABI_COORD_MESH_ADMIN_TOKEN 相同> \
+CALABI_MANAGER_PUBLIC_ADDR=calabi.example.com:7012 \
+CALABI_MANAGER_DATA_DIR=/var/lib/calabi-manager \
+calabi-manager
+```
+
+| 环境变量 | 默认值 | 用途 |
+|---|---|---|
+| `CALABI_MANAGER_ADDR` | `127.0.0.1:9510` | HTTP 监听地址（建议保持回环配合 SSH/HTTPS 反向代理，或绑定受信任的局域网 IP） |
+| `CALABI_MANAGER_COORD_ADDR` | `127.0.0.1:9500` | 协调器管理接口地址（未设时回退 `CALABI_COORD_MESH_ADMIN_ADDR`） |
+| `CALABI_MANAGER_COORD_TOKEN` | —（必填） | 协调器管理令牌（未设时回退 `CALABI_COORD_MESH_ADMIN_TOKEN`） |
+| `CALABI_MANAGER_PUBLIC_ADDR` | — | 写入生成邀请链接与二维码的协调器地址（未设时回退 `CALABI_COORD_PUBLIC_ADDR`） |
+| `CALABI_MANAGER_DATA_DIR` | `./manager-data` | 保存管理员密码哈希与活跃会话 |
+| `CALABI_MANAGER_MESHNET_ID` | `1` | 本实例管理的组网 ID |
+| `CALABI_MANAGER_ALLOWED_ORIGINS` | — | 经 HTTPS 反向代理访问时允许的 `Origin` 列表（逗号分隔，如 `https://manager.example.com`） |
+| `CALABI_MANAGER_COOKIE_SECURE` | `false` | 经 HTTPS 访问时设为 `true` |
+| `CALABI_MANAGER_SESSION_TTL` | `12h` | 浏览器会话有效期（最短 `1m`） |
+
+忘记密码时可在服务器本机重置（同时立即注销所有活跃会话）：
+
+```bash
+CALABI_MANAGER_DATA_DIR=/var/lib/calabi-manager calabi-manager reset-password
+```
 
 ---
 

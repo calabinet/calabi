@@ -79,12 +79,13 @@ docker compose exec coord calabi-coord authkey revoke 2    # stops new devices j
 
 ## Web administration (Calabi Manager)
 
-For browser-based management — approving subnet routes, exit devices, and host
-aliases (`host_alias_requests`), managing devices (approve, enable/disable,
-rename, ACL tags, delete), creating/deleting admin services, editing & testing
-ACLs (with impact preview and revision history), issuing QR invites, viewing
-relays and hourly connection audit records, and changing the admin password —
-enable the `manager` profile and `managed` route policy in `.env`:
+For browser-based management — viewing the mesh network overview and live status,
+approving subnet routes, exit devices, and host stand-in addresses, managing
+devices (approve, rename, tags, disable mesh or the whole device, delete),
+confirming or adding mesh services, inspecting reported endpoints and per-device
+endpoint permissions, issuing QR invites, configuring approval policies, and
+changing the admin password — enable the `manager` profile and `managed` route
+policy in `.env`:
 
 ```bash
 # In .env:
@@ -108,7 +109,7 @@ docker compose exec manager calabi-manager init-admin
   `CALABI_MANAGER_COOKIE_SECURE=false` and restricting port `9510/tcp` to the
   LAN.
 - You can change the administrator password or sign out other browser sessions
-  directly in the **Policy & Account** tab. To reset a forgotten password from
+  from the user menu (**Account & Security**). To reset a forgotten password from
   the host (which also signs out all active browser sessions immediately):
   ```bash
   docker compose exec manager calabi-manager reset-password
