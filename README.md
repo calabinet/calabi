@@ -188,6 +188,50 @@ month's traffic. Available in 10 languages.
 
 ---
 
+## Calabi repositories
+
+<!-- &nbsp; prevents GitHub from wrapping short column values across lines. -->
+| Repository | What&nbsp;it&nbsp;provides |
+|---|---|
+| **[calabi](https://github.com/calabinet/calabi)** | Core CLI/daemon (`calabi`), edge node (`calabi-edge`), coordinator (`calabi-coord`), self-hosted administration (`calabi-manager`), and local web console (this repository) |
+| **[calabi-desktop](https://github.com/calabinet/calabi-desktop)** | Native Windows and macOS desktop app (tray, system service, RDP, SSH/SFTP, file transfers) |
+| **[calabi-android](https://github.com/calabinet/calabi-android)** | Native Android app (mesh, file transfers, mobile RDP) |
+| **[calabi-openwrt](https://github.com/calabinet/calabi-openwrt)** | OpenWrt packages and LuCI web interface (mesh, subnet routing, local services) |
+
+Each client repository pins its shared core dependency to a complete public commit and publishes independent releases.
+
+### [Calabi Desktop](https://github.com/calabinet/calabi-desktop)
+
+Native desktop app for Windows (x64) and macOS (Universal). Installs the daemon as a background system service with a tray icon, embeds the local web console, and adds native Windows RDP, Linux SSH/SFTP workspaces, and mesh file transfers.
+
+<p align="center">
+  <a href="https://github.com/calabinet/calabi-desktop"><img src="https://raw.githubusercontent.com/calabinet/calabi-desktop/main/apps/client-desktop/docs/images/self-hosted-mesh-dark.png" width="760" alt="Calabi Desktop — self-hosted mesh interface in dark theme"></a>
+  <br>
+  <sub>Calabi Desktop — dark-theme self-hosted mesh view with remote access actions.</sub>
+</p>
+
+### [Calabi for Android](https://github.com/calabinet/calabi-android)
+
+Native Android 8.0+ (`arm64-v8a`) app with no Google Play Services dependency. Joins your server by scanning an invite QR code, connects to your WireGuard mesh with subnet routes and exit devices, transfers files between devices, and includes a native mobile Windows RDP client.
+
+<p align="center">
+  <a href="https://github.com/calabinet/calabi-android"><img src="https://raw.githubusercontent.com/calabinet/calabi-android/main/apps/client-android/docs/images/android-showcase.png" width="760" alt="Calabi for Android — mesh devices, mobile RDP, and file transfers"></a>
+  <br>
+  <sub>Calabi for Android — WireGuard mesh devices, native mobile RDP, and mesh file transfers.</sub>
+</p>
+
+### [Calabi for OpenWrt](https://github.com/calabinet/calabi-openwrt)
+
+OpenWrt packages (`calabi` and `luci-app-calabi`) for OpenWrt 23.05, 24.10, and 25.12 (`x86_64`) with `procd` and `fw4` integration. Turns your router into a mesh gateway with subnet routing, local service access, and on-demand network diagnostics from LuCI.
+
+<p align="center">
+  <a href="https://github.com/calabinet/calabi-openwrt"><img src="https://raw.githubusercontent.com/calabinet/calabi-openwrt/main/docs/images/openwrt-argon-overview.png" width="760" alt="Calabi for OpenWrt — LuCI overview page"></a>
+  <br>
+  <sub>Calabi for OpenWrt — native LuCI overview page in the Argon theme.</sub>
+</p>
+
+---
+
 ## Build
 
 Requires Go 1.25+.
@@ -220,18 +264,6 @@ pwsh -NoProfile -File scripts/dev/build.ps1 go build -o bin/calabi-manager.exe .
 Releases provide all four programs prebuilt for 7 platforms each, including `calabi-manager` from 2.13.0, and as Docker images: `calabinet/calabi`,
 `calabinet/calabi-edge`, `calabinet/calabi-coord` and `calabinet/calabi-manager`. They are built from this
 repository; see [below](#releases-and-checking-them-yourself).
-
-### Client repositories
-
-<!-- &nbsp; prevents GitHub from wrapping short column values across lines. -->
-| Repository | What&nbsp;it&nbsp;provides |
-|---|---|
-| **[calabi](https://github.com/calabinet/calabi)** | Core CLI/daemon (`calabi`), edge node (`calabi-edge`), coordinator (`calabi-coord`), self-hosted administration (`calabi-manager`), and local web console (this repository) |
-| **[calabi-desktop](https://github.com/calabinet/calabi-desktop)** | Native Windows and macOS desktop app (tray, system service, RDP, SSH/SFTP, file transfers) |
-| **[calabi-android](https://github.com/calabinet/calabi-android)** | Native Android app (mesh, file transfers, mobile RDP) |
-| **[calabi-openwrt](https://github.com/calabinet/calabi-openwrt)** | OpenWrt packages and LuCI web interface (mesh, subnet routing, local services) |
-
-Each client repository pins its shared core dependency to a complete public commit and publishes independent releases.
 
 ---
 

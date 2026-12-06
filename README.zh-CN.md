@@ -169,6 +169,50 @@ Calabi 做两件事，都跑在你自己的服务器上：
 
 ---
 
+## Calabi 仓库导航
+
+<!-- &#8288; 防止 GitHub 渲染表格时把短列折成一字一行。 -->
+| 仓&#8288;库 | 提&#8288;供&#8288;内&#8288;容 |
+|---|---|
+| **[calabi](https://github.com/calabinet/calabi)** | 核心 CLI/守护进程（`calabi`）、边缘节点（`calabi-edge`）、协调器（`calabi-coord`）、自建管理台（`calabi-manager`）与本地 Web 控制台（本仓） |
+| **[calabi-desktop](https://github.com/calabinet/calabi-desktop)** | Windows 与 macOS 原生桌面客户端（系统托盘、系统服务、RDP、SSH/SFTP、文件传送） |
+| **[calabi-android](https://github.com/calabinet/calabi-android)** | Android 原生客户端（组网、文件传送、移动端 RDP 远程桌面） |
+| **[calabi-openwrt](https://github.com/calabinet/calabi-openwrt)** | OpenWrt 软件包与 LuCI 管理界面（组网、子网路由、本地服务接入） |
+
+各客户端仓库独立发版，并将共享核心锁定到完整的公开提交；核心的移动接口仍在本仓维护。
+
+### [Calabi Desktop](https://github.com/calabinet/calabi-desktop)
+
+Windows（x64）与 macOS（Universal）原生桌面客户端。支持将守护进程安装为开机自启系统服务与系统托盘、内置本地 Web 控制台，并提供原生 Windows RDP 远程桌面、Linux SSH/SFTP 终端与组网文件传送。
+
+<p align="center">
+  <a href="https://github.com/calabinet/calabi-desktop"><img src="https://raw.githubusercontent.com/calabinet/calabi-desktop/main/apps/client-desktop/docs/images/self-hosted-mesh-dark.png" width="760" alt="Calabi Desktop 深色主题自建组网界面（含远程访问入口）"></a>
+  <br>
+  <sub>Calabi Desktop —— 深色主题下的自建组网界面与远程访问入口。</sub>
+</p>
+
+### [Calabi for Android](https://github.com/calabinet/calabi-android)
+
+Android 8.0+（`arm64-v8a`）原生客户端，不依赖 Google Play 服务。支持应用内扫描邀请二维码入网、WireGuard 私有组网、子网路由与出口设备切换、组网文件传送，以及原生移动端 Windows RDP 远程桌面。
+
+<p align="center">
+  <a href="https://github.com/calabinet/calabi-android"><img src="https://raw.githubusercontent.com/calabinet/calabi-android/main/apps/client-android/docs/images/android-showcase.png" width="760" alt="Calabi for Android 界面一览：WireGuard 组网设备、原生移动端 RDP 与组网文件传送"></a>
+  <br>
+  <sub>Calabi for Android —— WireGuard 组网设备列表、原生移动端 RDP 与组网文件传送界面。</sub>
+</p>
+
+### [Calabi for OpenWrt](https://github.com/calabinet/calabi-openwrt)
+
+面向 OpenWrt 23.05、24.10 与 25.12（`x86_64`）路由器的软件包（`calabi` 与 `luci-app-calabi`），集成 `procd` 服务与 `fw4` 防火墙规则。可在 LuCI 界面中直接配置组网、通告局域网子网路由、接入本地服务与执行按需网络诊断。
+
+<p align="center">
+  <a href="https://github.com/calabinet/calabi-openwrt"><img src="https://raw.githubusercontent.com/calabinet/calabi-openwrt/main/docs/images/openwrt-argon-overview.png" width="760" alt="OpenWrt Argon 主题下的 Calabi LuCI 概览页"></a>
+  <br>
+  <sub>Calabi for OpenWrt —— OpenWrt Argon 主题下的原生 LuCI 概览页。</sub>
+</p>
+
+---
+
 ## 编译
 
 需要 Go 1.25+。
@@ -201,18 +245,6 @@ pwsh -NoProfile -File scripts/dev/build.ps1 go build -o bin/calabi-manager.exe .
 每个版本提供四个程序的现成二进制，各 7 个平台（`calabi-manager` 从 2.13.0 起），也各有
 Docker 镜像：`calabinet/calabi`、`calabinet/calabi-edge`、`calabinet/calabi-coord`、`calabinet/calabi-manager`。它们都从这个仓库
 编译，见[下文](#发布产物以及怎么自己验证它)。
-
-### 客户端仓库导航
-
-<!-- &#8288; 防止 GitHub 渲染表格时把短列折成一字一行。 -->
-| 仓&#8288;库 | 提&#8288;供&#8288;内&#8288;容 |
-|---|---|
-| **[calabi](https://github.com/calabinet/calabi)** | 核心 CLI/守护进程（`calabi`）、边缘节点（`calabi-edge`）、协调器（`calabi-coord`）、自建管理台（`calabi-manager`）与本地 Web 控制台（本仓） |
-| **[calabi-desktop](https://github.com/calabinet/calabi-desktop)** | Windows 与 macOS 原生桌面客户端（系统托盘、系统服务、RDP、SSH/SFTP、文件传送） |
-| **[calabi-android](https://github.com/calabinet/calabi-android)** | Android 原生客户端（组网、文件传送、移动端 RDP 远程桌面） |
-| **[calabi-openwrt](https://github.com/calabinet/calabi-openwrt)** | OpenWrt 软件包与 LuCI 管理界面（组网、子网路由、本地服务接入） |
-
-各客户端仓库独立发版，并将共享核心锁定到完整的公开提交；核心的移动接口仍在本仓维护。
 
 ---
 
