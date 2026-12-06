@@ -75,18 +75,18 @@ The data plane: the `calabi` client, the `calabi-edge` data node, and the
 your own machines is here. Self-hosted, it needs no account and connects to no
 service of ours.
 
+<p align="center">
+  <img src="docs/images/manager-mesh.en.png" width="800" alt="Calabi Manager — Mesh network overview">
+  <br>
+  <sub><code>calabi-manager</code> — optional web UI for your self-hosted server: mesh overview, subnet &amp; service approvals, devices, endpoints, and invites.</sub>
+</p>
+
 Desktop, Android, and OpenWrt clients are maintained in [calabi-desktop](https://github.com/calabinet/calabi-desktop), [calabi-android](https://github.com/calabinet/calabi-android), and [calabi-openwrt](https://github.com/calabinet/calabi-openwrt), each with independently versioned releases.
 
 The hosted platform at [calabi.net](https://calabi.net) runs this same data
 plane and adds the control plane around it: accounts and organizations, a
 managed edge fleet across regions, team access control, usage and billing, and
 a web console. That part is a separate product and is not in this repository.
-
-<p align="center">
-  <img src="docs/images/manager-mesh.en.png" width="800" alt="Calabi Manager — Mesh network overview">
-  <br>
-  <sub><code>calabi-manager</code> — optional web UI for your self-hosted server: mesh overview, subnet &amp; service approvals, devices, endpoints, and invites.</sub>
-</p>
 
 ---
 

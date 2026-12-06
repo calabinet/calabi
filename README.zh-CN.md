@@ -73,17 +73,17 @@ Calabi 做两件事，都跑在你自己的服务器上：
 数据面：`calabi` 客户端、`calabi-edge` 数据节点、`calabi-coord` 协调器，以及可选的 `calabi-manager` 网页管理台。
 在自己的机器上跑端点和组网所需要的东西，这里都有。自建时不需要账号，也不连我们的任何服务。
 
-桌面版、Android 与 OpenWrt 客户端分别在 [calabi-desktop](https://github.com/calabinet/calabi-desktop)、[calabi-android](https://github.com/calabinet/calabi-android) 和 [calabi-openwrt](https://github.com/calabinet/calabi-openwrt) 维护，各自使用独立版本和 Release。
-
-托管平台 [calabi.net](https://calabi.net) 跑的是同一份数据面，在它外面加上控制面：
-账号与组织、托管在多个地域的边缘节点、团队权限、用量与计费，以及网页控制台。
-那部分是另一个产品，不在这个仓库里。
-
 <p align="center">
   <img src="docs/images/manager-mesh.zh-CN.png" width="800" alt="Calabi Manager — 组网管理页面">
   <br>
   <sub><code>calabi-manager</code> —— 自建服务器的可选网页管理台：一屏查看组网概览，管理设备、子网与服务审批、端点和邀请。</sub>
 </p>
+
+桌面版、Android 与 OpenWrt 客户端分别在 [calabi-desktop](https://github.com/calabinet/calabi-desktop)、[calabi-android](https://github.com/calabinet/calabi-android) 和 [calabi-openwrt](https://github.com/calabinet/calabi-openwrt) 维护，各自使用独立版本和 Release。
+
+托管平台 [calabi.net](https://calabi.net) 跑的是同一份数据面，在它外面加上控制面：
+账号与组织、托管在多个地域的边缘节点、团队权限、用量与计费，以及网页控制台。
+那部分是另一个产品，不在这个仓库里。
 
 ---
 
