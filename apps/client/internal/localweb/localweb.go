@@ -184,11 +184,12 @@ type MeshPeer struct {
 	Services []MeshPeerService `json:"services,omitempty"`
 	// OS is the peer's platform as it reported at registration. Empty from a
 	// node that enrolled before it was collected — show nothing, not "unknown".
-	OS               string   `json:"os,omitempty"`
-	AllowedIPs       []string `json:"allowed_ips"`
-	LastHandshakeSec int64    `json:"last_handshake_sec"`
-	RxBytes          int64    `json:"rx_bytes"`
-	TxBytes          int64    `json:"tx_bytes"`
+	OS               string            `json:"os,omitempty"`
+	AllowedIPs       []string          `json:"allowed_ips"`
+	SubnetAliases    []MeshSubnetAlias `json:"subnet_aliases,omitempty"`
+	LastHandshakeSec int64             `json:"last_handshake_sec"`
+	RxBytes          int64             `json:"rx_bytes"`
+	TxBytes          int64             `json:"tx_bytes"`
 	// Path is "direct" when hole punching found a working peer-to-peer path,
 	// "relay" when traffic goes through the relay. Endpoint carries the direct
 	// UDP address in the former case.

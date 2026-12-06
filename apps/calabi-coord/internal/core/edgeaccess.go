@@ -32,9 +32,14 @@ type EdgeDirectory interface {
 }
 
 // EdgeAccess returns the edges node may serve tunnels through and the grant it
-// presents to them. The grant is nil when this coordinator signs none; edges
-// then have no way to accept the node, and the caller says so.
+// presents to them. The grant is nil when this coordinator signs none or when
+// endpoints are disabled globally or for this device.
 func (c *Coordinator) EdgeAccess(ctx context.Context, node *Node) ([]Edge, []byte) {
+	if node != nil {
+		if allowed, _ := c.EndpointsAllowedFor(ctx, node.ID); !allowed {
+			return nil, nil
+		}
+	}
 	var edges []Edge
 	if c.Edges != nil {
 		edges = c.Edges.Edges()

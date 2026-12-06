@@ -99,6 +99,7 @@ type NodeStore interface {
 	// SetDisabled flips a node's admin kill switch. Returns
 	// ErrNodeNotFound for an unknown id.
 	SetDisabled(ctx context.Context, id int64, disabled bool) error
+	SetMeshDisabled(ctx context.Context, id int64, disabled bool) error
 	// SetSignedOut records a device's sign-out (Node.SignedOut). Returns
 	// ErrNodeNotFound for an unknown id.
 	SetSignedOut(ctx context.Context, id int64, signedOut bool) error

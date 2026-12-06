@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	meshproto "github.com/calabinet/calabi/pkg/mesh-proto"
 	proto "github.com/calabinet/calabi/pkg/protocol"
 )
 
@@ -16,6 +17,66 @@ func (v testTokens) Verify(token string) (tenantID, workspaceID, clientID string
 		return "", "", "", false
 	}
 	return "42", "default", "client-9", true
+}
+
+type testDeviceTokens struct {
+	testTokens
+	key meshproto.NodeKey
+}
+
+func (v testDeviceTokens) VerifyDevice(token, key string) (string, string, string, int64, bool) {
+	tenant, workspace, client, ok := v.Verify(token)
+	return tenant, workspace, client, 123, ok && key == v.key.String()
+}
+
+func TestPlatformDeviceHandshake(t *testing.T) {
+	device, stranger := newTestDevice(t), newTestDevice(t)
+	for _, tc := range []struct {
+		name string
+		key  meshproto.NodeKey
+		priv [meshproto.KeyLen]byte
+		ok   bool
+	}{
+		{"registered device", device.key, device.priv, true},
+		{"incorrect proof", device.key, stranger.priv, false},
+		{"unregistered device", stranger.key, stranger.priv, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newEdgeRig(t)
+			v := testDeviceTokens{testTokens{"tk_good"}, device.key}
+			done := make(chan error, 1)
+			go func() {
+				_, err := r.sess.PerformServerHandshake("edge-1", "test", "example.com", 0, 0, v, nil)
+				done <- err
+			}()
+			r.send(t, proto.FrameHello, proto.HelloRequest{
+				ProtocolMajor: uint32(proto.CurrentMajor),
+				Features:      []string{proto.FeaturePlatformDeviceProof},
+			})
+			var ack proto.HelloAck
+			if err := proto.Unmarshal(r.read(t).Payload, &ack); err != nil {
+				t.Fatal(err)
+			}
+			ch, err := meshproto.ParseEdgeChallenge(ack.AuthChallenge)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.send(t, proto.FrameAuth, proto.AuthRequest{
+				Token: "tk_good", DeviceID: 999, DevicePublicKey: tc.key.String(),
+				Proof: meshproto.SealEdgeProof(ch, tc.key, tc.priv),
+			})
+			var response proto.AuthResponse
+			if err := proto.Unmarshal(r.read(t).Payload, &response); err != nil {
+				t.Fatal(err)
+			}
+			if err := <-done; (err == nil) != tc.ok || (response.Error == nil) != tc.ok {
+				t.Fatalf("handshake: %v, %+v", err, response.Error)
+			}
+			if tc.ok && r.sess.DeviceID != 123 {
+				t.Fatalf("session device = %d, want the ID from the verifier", r.sess.DeviceID)
+			}
+		})
+	}
 }
 
 // tokenHandshake runs the edge's side with the token verifier — calabi.net's

@@ -101,6 +101,9 @@ func (s *Store) Upsert(ctx context.Context, n *core.Node) (*core.Node, error) {
 			SetOwnerUserID(n.OwnerUserID).
 			SetDeviceFingerprint(n.DeviceFingerprint).
 			SetOs(n.OS).
+			SetClientType(n.ClientType).
+			SetAppVersion(n.AppVersion).
+			SetCoreVersion(n.CoreVersion).
 			// Nillable: SetNillableBlockIncoming leaves the column NULL when the
 			// node said nothing, which is the "too old to say" state — distinct
 			// from a reported false.
@@ -109,6 +112,7 @@ func (s *Store) Upsert(ctx context.Context, n *core.Node) (*core.Node, error) {
 			SetNillableACLIcmp(n.ACLICMP).
 			SetTagsPinned(n.TagsPinned).
 			SetApproved(n.Approved).
+			SetMeshDisabled(n.MeshDisabled).
 			SetTagsJSON(tags).
 			SetEnrolledBy(n.EnrolledBy).
 			SetSignedOut(n.SignedOut).
@@ -146,6 +150,9 @@ func (s *Store) Upsert(ctx context.Context, n *core.Node) (*core.Node, error) {
 		// floor — silently, since Upsert returns the row it just wrote.
 		SetDeviceFingerprint(n.DeviceFingerprint).
 		SetOs(n.OS).
+		SetClientType(n.ClientType).
+		SetAppVersion(n.AppVersion).
+		SetCoreVersion(n.CoreVersion).
 		// core.Register / UpdateDeclarations already decided whether this
 		// changed (nil = the node said nothing = leave the stored value alone),
 		// so by the time it gets here n.BlockIncoming IS the value to persist.
@@ -176,7 +183,7 @@ func (s *Store) TouchRegistration(ctx context.Context, expected *core.Node) (*co
 	// authorization change can become invisible by skipping a notification.
 	n, err := s.client.MeshNode.Update().Where(meshnode.ID(int(expected.ID)),
 		meshnode.MeshnetID(int64(expected.Meshnet)), meshnode.NodeKey(expected.NodeKey.String()),
-		meshnode.Disabled(false), meshnode.SignedOut(false)).SetLastSeen(time.Now()).Save(ctx)
+		meshnode.Disabled(false), meshnode.MeshDisabled(false), meshnode.SignedOut(false)).SetLastSeen(time.Now()).Save(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -224,7 +231,7 @@ func (s *Store) ListRegistrationNames(ctx context.Context, t core.MeshnetID, exc
 // ListRegistrationPeers includes the state required by new devices and routes.
 func (s *Store) ListRegistrationPeers(ctx context.Context, t core.MeshnetID) ([]*core.Node, error) {
 	rows, err := s.client.MeshNode.Query().Where(meshnode.MeshnetID(int64(t))).
-		Select(meshnode.FieldID, meshnode.FieldName, meshnode.FieldDisabled, meshnode.FieldOwnerUserID,
+		Select(meshnode.FieldID, meshnode.FieldName, meshnode.FieldDisabled, meshnode.FieldMeshDisabled, meshnode.FieldOwnerUserID,
 			meshnode.FieldApprovedRoutesJSON, meshnode.FieldRealRoutesJSON, meshnode.FieldRouteAliasesJSON,
 			meshnode.FieldHostAliasRequestsJSON, meshnode.FieldApprovedAliasHostsJSON).
 		Order(ent.Asc(meshnode.FieldID)).All(ctx)
@@ -233,7 +240,7 @@ func (s *Store) ListRegistrationPeers(ctx context.Context, t core.MeshnetID) ([]
 	}
 	out := make([]*core.Node, 0, len(rows))
 	for _, row := range rows {
-		n := &core.Node{ID: int64(row.ID), Name: row.Name, Disabled: row.Disabled, OwnerUserID: row.OwnerUserID}
+		n := &core.Node{ID: int64(row.ID), Name: row.Name, Disabled: row.Disabled, MeshDisabled: row.MeshDisabled, OwnerUserID: row.OwnerUserID}
 		if n.ApprovedRoutes, err = parsePrefixes(row.ApprovedRoutesJSON); err != nil {
 			return nil, err
 		}
@@ -277,6 +284,14 @@ func (s *Store) ListMeshnet(ctx context.Context, t core.MeshnetID) ([]*core.Node
 // SetSignedOut records a device's sign-out (core.Node.SignedOut).
 func (s *Store) SetSignedOut(ctx context.Context, id int64, signedOut bool) error {
 	err := s.client.MeshNode.UpdateOneID(int(id)).SetSignedOut(signedOut).Exec(ctx)
+	if ent.IsNotFound(err) {
+		return core.ErrNodeNotFound
+	}
+	return err
+}
+
+func (s *Store) SetMeshDisabled(ctx context.Context, id int64, disabled bool) error {
+	err := s.client.MeshNode.UpdateOneID(int(id)).SetMeshDisabled(disabled).Exec(ctx)
 	if ent.IsNotFound(err) {
 		return core.ErrNodeNotFound
 	}
@@ -694,16 +709,17 @@ func toNode(m *ent.MeshNode) (*core.Node, error) {
 		return nil, fmt.Errorf("coord store: node_key %q: %w", m.NodeKey, err)
 	}
 	n := &core.Node{
-		ID:         int64(m.ID),
-		Meshnet:    core.MeshnetID(m.MeshnetID),
-		Name:       m.Name,
-		HostName:   m.HostName,
-		NamePinned: m.NamePinned,
-		NodeKey:    nk,
-		DERPHome:   m.DerpHome,
-		Disabled:   m.Disabled,
-		CreatedAt:  m.CreatedAt,
-		LastSeen:   m.LastSeen,
+		ID:           int64(m.ID),
+		Meshnet:      core.MeshnetID(m.MeshnetID),
+		Name:         m.Name,
+		HostName:     m.HostName,
+		NamePinned:   m.NamePinned,
+		NodeKey:      nk,
+		DERPHome:     m.DerpHome,
+		Disabled:     m.Disabled,
+		MeshDisabled: m.MeshDisabled,
+		CreatedAt:    m.CreatedAt,
+		LastSeen:     m.LastSeen,
 	}
 	if m.DiscoKey != "" {
 		if dk, err := meshproto.ParseDiscoKey(m.DiscoKey); err == nil {
@@ -743,6 +759,9 @@ func toNode(m *ent.MeshNode) (*core.Node, error) {
 	n.OwnerUserID = m.OwnerUserID
 	n.DeviceFingerprint = m.DeviceFingerprint
 	n.OS = m.Os
+	n.ClientType = m.ClientType
+	n.AppVersion = m.AppVersion
+	n.CoreVersion = m.CoreVersion
 	n.BlockIncoming = m.BlockIncoming
 	n.ACLPortless = &m.ACLPortless
 	n.ACLICMP = &m.ACLIcmp

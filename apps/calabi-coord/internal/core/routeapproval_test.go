@@ -136,3 +136,59 @@ func TestCoordinatorWithoutAConsoleApprovesEverything(t *testing.T) {
 		t.Fatalf("ApprovedRoutes = %v, want the LAN and the exit route", n.ApprovedRoutes)
 	}
 }
+
+// Switching from legacy (AutoApproveAllRoutes=true) to managed mode with
+// AutoApproveRoutes=true (subnets auto-approved, exits still wait) must keep
+// previously approved routes that the device still advertises — including an
+// exit route that was already working — while requiring approval for newly
+// advertised exit routes.
+func TestSwitchFromLegacyToManagedAutoSubnetsKeepsExistingExit(t *testing.T) {
+	c := newTestCoord()
+	c.Settings = NewMemSettingsStore()
+	c.AutoApproveAllRoutes = true
+	ctx := context.Background()
+
+	lan := netip.MustParsePrefix("192.168.1.0/24")
+	extra := netip.MustParsePrefix("10.20.30.0/24")
+	exitV4 := netip.MustParsePrefix("0.0.0.0/0")
+	exitV6 := netip.MustParsePrefix("::/0")
+
+	n, err := c.Register(ctx, RegisterInput{
+		Meshnet:          1,
+		Name:             "openwrt",
+		NodeKey:          key(1),
+		AdvertisedRoutes: []netip.Prefix{lan, exitV4},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !containsPrefix(n.ApprovedRoutes, lan) || !containsPrefix(n.ApprovedRoutes, exitV4) {
+		t.Fatalf("legacy initial approval = %v, want lan and exitV4", n.ApprovedRoutes)
+	}
+
+	// Switch to managed mode with auto_approve_routes=true (subnets auto, exits manual).
+	c.AutoApproveAllRoutes = false
+	autoApproveRoutes(t, c, 1)
+
+	again, err := c.Register(ctx, RegisterInput{
+		Meshnet:          1,
+		Name:             "openwrt",
+		NodeKey:          key(1),
+		AdvertisedRoutes: []netip.Prefix{lan, extra, exitV4, exitV6},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !containsPrefix(again.ApprovedRoutes, lan) {
+		t.Fatalf("existing lan dropped after policy switch: %v", again.ApprovedRoutes)
+	}
+	if !containsPrefix(again.ApprovedRoutes, exitV4) {
+		t.Fatalf("existing exit route dropped after switching to managed+auto_approve_routes: %v", again.ApprovedRoutes)
+	}
+	if !containsPrefix(again.ApprovedRoutes, extra) {
+		t.Fatalf("new subnet should auto-approve when auto_approve_routes=true: %v", again.ApprovedRoutes)
+	}
+	if containsPrefix(again.ApprovedRoutes, exitV6) {
+		t.Fatalf("newly advertised exit route should wait for admin approval: %v", again.ApprovedRoutes)
+	}
+}

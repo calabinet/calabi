@@ -81,6 +81,10 @@ check apps/calabi-edge ./cmd/calabi-edge
 # ENFORCED now, which is the point of having written it early.
 check apps/calabi-coord ./cmd/calabi-coord
 
+# calabi-manager is a self-contained self-hosted web administration UI talking
+# only to calabi-coord's mesh admin HTTP API; it must never link closed contracts.
+check apps/calabi-manager ./cmd/calabi-manager
+
 if [ "$fail" -ne 0 ]; then
   # The message names what crossed the boundary.
   echo ""

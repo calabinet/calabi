@@ -147,6 +147,9 @@ func publicErrorText(code int, text string) string {
 	return message
 }
 
+// FeaturePlatformDeviceProof negotiates a bearer token with device-key proof.
+const FeaturePlatformDeviceProof = "platform-device-proof"
+
 // ---- 0x01 HELLO --------------------------------------------------------
 
 type HelloRequest struct {
@@ -172,9 +175,8 @@ type HelloAck struct {
 	Features            []string      `json:"features,omitempty"`
 	HeartbeatIntervalMs uint32        `json:"heartbeat_interval_ms"`
 	ConfigEpoch         uint64        `json:"config_epoch"`
-	// AuthChallenge is set by an edge that accepts devices by a coordinator
-	// grant (a self-hosted edge): meshproto.EdgeChallenge, fresh for this
-	// connection. The client answers it in AuthRequest.Proof.
+	// AuthChallenge is a fresh meshproto.EdgeChallenge. The client answers
+	// it in AuthRequest.Proof.
 	AuthChallenge []byte `json:"auth_challenge,omitempty"`
 }
 
@@ -190,11 +192,11 @@ type AuthRequest struct {
 	// Optional and untrusted: the edge uses it only for live-presence tracking.
 	// 0 = unknown.
 	DeviceID int64 `json:"device_id,omitempty"`
-	// Grant and Proof are the credential for an edge that sent an
-	// AuthChallenge, instead of Token: the coordinator's signed grant
-	// (meshproto.RelayGrant) and meshproto.SealEdgeProof over the challenge
-	// with the node key the grant names.
+	// DevicePublicKey identifies the key used for platform device proof.
+	DevicePublicKey string `json:"device_public_key,omitempty"`
+	// Grant identifies the key and meshnet on a self-hosted edge.
 	Grant []byte `json:"grant,omitempty"`
+	// Proof answers AuthChallenge using the device's private key.
 	Proof []byte `json:"proof,omitempty"`
 }
 

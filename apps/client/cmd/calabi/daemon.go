@@ -1207,7 +1207,9 @@ func runOneSession(
 	}
 
 	cli := session.New(logger, mux, resolveToken(), name)
-	cli.SetDeviceID(resolveDeviceID())
+	if err := configurePlatformSession(cli); err != nil {
+		return false, err
+	}
 	// Publish this install's Publish-side identity to the overview. On a fresh
 	// install both are still empty here — the registration below is what mints
 	// them — which is exactly the state worth being able to SEE.
@@ -1234,13 +1236,13 @@ func runOneSession(
 			return
 		}
 		bff := envOr("CALABI_BFF_CONSOLE", defaultBFFConsole)
+		prevDevID, prevAccessKey := cfg.DeviceID, cfg.DeviceAccessPublicKey
 		// Agent mode (the daemon's credential is an API key): register an
 		// ORG-OWNED agent device so the headless machine is visible + manageable
 		// in the web console, and so its device_id scopes the local console's
 		// tunnel list. bff-console infers the org from the API key. A user-login
 		// daemon takes the normal per-user RegisterClient path below.
 		if tok, kind := resolveCredential(); kind == credAPIKey {
-			prevDevID := cfg.DeviceID
 			if err := clientreg.EnsureAgent(cfg, bff, version, tok); err != nil {
 				logger.Warn("post-handshake: agent auto-register failed", "err", err)
 			} else {
@@ -1254,8 +1256,8 @@ func runOneSession(
 				// once so the next handshake re-sends AUTH with the real device_id
 				// and presence lights up immediately. EnsureAgent is idempotent —
 				// after this the id matches and we never restart again.
-				if cfg.DeviceID != 0 && cfg.DeviceID != prevDevID {
-					logger.Info("agent device_id assigned; restarting session to refresh presence",
+				if cfg.DeviceID != 0 && (cfg.DeviceID != prevDevID || cfg.DeviceAccessPublicKey != prevAccessKey) {
+					logger.Info("agent device registration changed; restarting session",
 						"device_id", cfg.DeviceID)
 					kill()
 				}
@@ -1265,7 +1267,6 @@ func runOneSession(
 		if cfg.User.ID == 0 {
 			return
 		}
-		prevDevID := cfg.DeviceID
 		err = clientreg.Ensure(cfg, bff, version)
 		if err != nil {
 			logger.Warn("post-handshake: device auto-register failed", "err", err)
@@ -1274,7 +1275,7 @@ func runOneSession(
 		// Registration is what mints these on a fresh install, so refresh the
 		// overview before deciding whether the id CHANGED.
 		state.SetLocalIdentity(cfg.Fingerprint, cfg.DeviceID)
-		if cfg.DeviceID != 0 && cfg.DeviceID != prevDevID {
+		if cfg.DeviceID != 0 && (cfg.DeviceID != prevDevID || cfg.DeviceAccessPublicKey != prevAccessKey) {
 			// Same rationale as the agent path above. A login device is keyed per
 			// org now (one device row per org it serves under), so switching org
 			// resolves a DIFFERENT device_id. But the AUTH frame for THIS session
@@ -1284,7 +1285,7 @@ func runOneSession(
 			// Restart the session so the next handshake re-sends AUTH with the
 			// org-correct device_id and presence binds to the right row. Ensure is
 			// idempotent — once the id matches we never restart again.
-			logger.Info("device_id changed; restarting session to refresh presence",
+			logger.Info("device registration changed; restarting session",
 				"device_id", cfg.DeviceID)
 			kill()
 		}

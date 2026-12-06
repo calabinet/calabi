@@ -71,7 +71,7 @@ import {
 } from "../lib/cidr";
 import { matchesListSearch } from "../lib/listSearch";
 import { relayOwner, relayOwnerKind } from "../lib/relayRegion";
-import { peerAddresses } from "../lib/peerAddresses";
+import { peerAddresses, peerSubnetRows } from "../lib/peerAddresses";
 import { displayedPeerPresence, isPresenceCurrent, peerPresence, presenceQueryOptions } from "../lib/peerPresence";
 import { useLocation, useNavigate } from "react-router-dom";
 import Services from "./Services";
@@ -84,6 +84,7 @@ import type {
   MeshPeer,
   MeshStatus,
   OrgListResponse,
+  SelfHostedStatus,
   Snapshot,
 } from "../api/types";
 
@@ -253,10 +254,35 @@ export default function Mesh() {
     retry: false,
   });
 
+  const { data: me } = useQuery<AccountMe>({
+    queryKey: ["me"],
+    queryFn: api.me,
+    retry: false,
+  });
+  const standalone = me?.plan?.code === "standalone";
+  const { data: selfHosted } = useQuery<SelfHostedStatus>({
+    queryKey: ["selfhosted"],
+    queryFn: api.selfHosted,
+    enabled: standalone,
+    refetchInterval: 3_000,
+    retry: false,
+    throwOnError: false,
+  });
+  const shMeshState = standalone ? selfHosted?.mesh?.state : undefined;
+  const shBlocked = shMeshState === "disabled" || shMeshState === "needs_invite" || shMeshState === "cert_changed";
+  const meshEffectivelyUp = !!data?.up && !shBlocked;
+  const shBlockedBanner = shMeshState === "disabled"
+    ? t("selfHosted.disabledBanner")
+    : shMeshState === "needs_invite"
+      ? t("selfHosted.needsInvite")
+      : shMeshState === "cert_changed"
+        ? t("selfHosted.certTitleMesh")
+        : "";
+
   // The node list also carries authoritative presence. Never reuse another
   // organization's cached presence or infer offline from idle WG traffic.
   const presenceScope = snap?.active_org_id || orgsResp?.active_org_id || 0;
-  const presenceEnabled = !!data?.up && !(presenceScope && data.org_id && presenceScope !== data.org_id);
+  const presenceEnabled = meshEffectivelyUp && !(presenceScope && data.org_id && presenceScope !== data.org_id);
   const nodesQuery = useQuery({
     queryKey: ["mesh-org-nodes", presenceScope, data?.org_id || 0],
     queryFn: api.meshOrgNodes,
@@ -340,16 +366,6 @@ export default function Mesh() {
     return o.kind === "personal" ? t("mesh.orgPersonal") : o.name || `#${id}`;
   };
   const meshOrgName = orgNameOf(meshOrgID);
-  // Whose relay this device is homed on, read off the region code. Only the
-  // platform has two kinds to tell apart; a device signed in to a self-hosted
-  // server gets the region and the address with no owner on them. (`me` is
-  // already cached by the Layout under the same key.)
-  const { data: me } = useQuery<AccountMe>({
-    queryKey: ["me"],
-    queryFn: api.me,
-    retry: false,
-  });
-  const standalone = me?.plan?.code === "standalone";
   const orgMismatch = meshOrgID > 0 && activeOrgID > 0 && meshOrgID !== activeOrgID;
   const rdpAvailable = nativeAssist() && files.data?.rdp_supported === true;
   const sshAvailable = nativeAssist() && files.data?.ssh_supported === true;
@@ -534,12 +550,14 @@ export default function Mesh() {
         key: "allowed",
         width: 110,
         render: (_: unknown, p: MeshPeer) => {
-          const { routes, exits } = peerAddresses(p.allowed_ips);
+          const rows = peerSubnetRows(p.allowed_ips, p.subnet_aliases);
+          const subnetCount = rows.filter((row) => row.kind === "subnet").length;
+          const hasExit = rows.some((row) => row.kind === "exit");
           const open = peerDetail?.key === p.public_key && peerDetail.section === "routes";
-          return routes.length > 0 || exits.length > 0 ? <PeerDetailsPopover peer={p} section="routes" open={open}
+          return subnetCount > 0 || hasExit ? <PeerDetailsPopover peer={p} section="routes" open={open}
             onOpenChange={(visible) => setPeerDetailOpen(p, "routes", visible)}>
             <Button type="link" size="small" aria-expanded={open} aria-haspopup="dialog">
-              {routes.length > 0 ? t("mesh.peerDetails.routes", { count: routes.length }) : t("mesh.peerDetails.exitDevice")}
+              {subnetCount > 0 ? t("mesh.peerDetails.routes", { count: subnetCount }) : t("mesh.peerDetails.exitDevice")}
             </Button>
           </PeerDetailsPopover> : <Text type="secondary">—</Text>;
         },
@@ -769,6 +787,13 @@ export default function Mesh() {
   } else {
     body = (
       <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        {shBlocked && (
+          <Alert
+            type={shMeshState === "disabled" ? "error" : "warning"}
+            showIcon
+            message={shBlockedBanner}
+          />
+        )}
         {data.enrollment_error === "device_limit" && (
           <Alert type="warning" showIcon message={t("mesh.deviceLimit")} description={t("mesh.deviceLimitHelp")} />
         )}
@@ -785,8 +810,10 @@ export default function Mesh() {
             <Card size="small">
               <Statistic
                 title={t("mesh.state")}
-                value={data.up ? t("mesh.stateUp") : t(data.enrollment_error === "device_limit" ? "mesh.deviceLimitState" : "mesh.stateConnecting")}
-                className={data.up ? "mesh-status-up" : "mesh-status-down"}
+                value={shBlocked && shMeshState
+                  ? t(`selfHosted.state.${shMeshState}`)
+                  : data.up ? t("mesh.stateUp") : t(data.enrollment_error === "device_limit" ? "mesh.deviceLimitState" : "mesh.stateConnecting")}
+                className={meshEffectivelyUp ? "mesh-status-up" : "mesh-status-down"}
               />
             </Card>
           </Col>
@@ -809,7 +836,7 @@ export default function Mesh() {
           </Col>
           <Col xs={12} md={6}>
             <Card size="small">
-              <Statistic title={t("mesh.peers")} value={data.peers?.length || 0} />
+              <Statistic title={t("mesh.peers")} value={meshEffectivelyUp ? (data.peers?.length || 0) : 0} />
             </Card>
           </Col>
         </Row>
@@ -826,7 +853,7 @@ export default function Mesh() {
         )}
         <section className="mesh-peer-section">
           <div className="mesh-peer-heading list-toolbar"><Text>{t("files.peerDevices")}</Text><ListSearch placeholder={t("listSearch.devices")} value={peerQuery} onChange={setPeerQuery} /></div>
-          {data.up ? <Table<MeshPeer> size="middle" rowKey="public_key" dataSource={shownPeers} pagination={{ pageSize: 20, showSizeChanger: false }} scroll={{ x: 600 }} locale={{ emptyText: peerQuery && (data.peers || []).length > 0 ? t("mesh.peerFilterNoMatch") : t("mesh.noPeers") }} columns={[
+          {meshEffectivelyUp ? <Table<MeshPeer> size="middle" rowKey="public_key" dataSource={shownPeers} pagination={{ pageSize: 20, showSizeChanger: false }} scroll={{ x: 600 }} locale={{ emptyText: peerQuery && (data.peers || []).length > 0 ? t("mesh.peerFilterNoMatch") : t("mesh.noPeers") }} columns={[
             { title: t("mesh.colPeer"), key: "device", render: (_, peer) => <div className="mesh-device-name"><span className="files-file-icon"><MeshGlyph name={deviceGlyph(peer.os)} /></span><div><div className="mesh-device-label-row"><Text className="mesh-device-label">{peer.name || shortKey(peer.public_key)}</Text>{presenceBadge(peer)}</div><div className="mesh-device-meta"><span className="files-secondary">{[osLabel(peer.os), ownerByOverlay.get(peerAddresses(peer.allowed_ips).overlay)?.split("@")[0]].filter(Boolean).join(" · ")}</span><span className="mesh-device-capabilities">
               {peerAddresses(peer.allowed_ips).routes.length > 0 && <Tooltip title={t("mesh.peerHasSubnets")}><Button className="mesh-capability" type="text" size="small" aria-label={t("mesh.peerHasSubnets")} icon={<MeshGlyph name="network" />} onClick={() => setConnectionKey(peer.public_key)} /></Tooltip>}
               {!!peer.services?.length && <Tooltip title={t("mesh.peerHasServices")}><Button className="mesh-capability" type="text" size="small" aria-label={t("mesh.peerHasServices")} icon={<MeshGlyph name="service" />} onClick={() => setConnectionKey(peer.public_key)} /></Tooltip>}
@@ -848,13 +875,13 @@ export default function Mesh() {
                 { key: "details", icon: <MeshGlyph name="info" />, label: t("files.connectionDetails"), onClick: () => setConnectionKey(peer.public_key) },
               ] }}><Button type="text" icon={<MeshGlyph name="more" />} aria-label={t("files.deviceActions", { device: peer.name || address })} /></Dropdown>;
             } },
-          ]} /> : <Empty description={t("mesh.connecting")} />}
+          ]} /> : <Empty description={shBlocked ? shBlockedBanner : t("mesh.connecting")} />}
           {/* A footnote, not a warning: being unable to reach part of the org is
               the NORMAL outcome of access rules, not a fault. It is here because
               the alternative is silence — the table shows what you can reach and
               says nothing about what it left out, so "my colleague's machine is
               not in the list" reads as "it does not exist". */}
-          {data.up && unreachableCount > 0 && (
+          {meshEffectivelyUp && unreachableCount > 0 && (
             <div style={{ marginTop: 8 }}>
               <Text type="secondary" style={{ fontSize: 12 }}>
                 {t("mesh.unreachableNote", { count: unreachableCount })}
@@ -911,9 +938,10 @@ export default function Mesh() {
             },
             ...columns.filter(column => ["handshake", "traffic"].includes(column.key)).map(column => ({ key: column.key, label: column.title, children: column.render(("dataIndex" in column ? connectionPeer[column.dataIndex as keyof MeshPeer] : undefined) as never, connectionPeer) })),
           ]} />
-          <section><Title level={5}>{t("mesh.colAllowed")}</Title><Table size="small" pagination={false} rowKey="prefix" dataSource={[...peerAddresses(connectionPeer.allowed_ips).routes, ...peerAddresses(connectionPeer.allowed_ips).exits].map(prefix => ({ prefix }))} columns={[
-            { title: t("mesh.colAllowed"), dataIndex: "prefix", render: prefix => <Text code copyable>{prefix}</Text> },
-            { title: t("files.routeType"), key: "kind", width: 120, render: (_, row) => <Text type="secondary">{row.prefix === "0.0.0.0/0" || row.prefix === "::/0" ? t("mesh.peerDetails.exitDevice") : t("files.subnet")}</Text> },
+          <section><Title level={5}>{t("mesh.colAllowed")}</Title><Table size="small" pagination={false} rowKey="key" dataSource={peerSubnetRows(connectionPeer.allowed_ips, connectionPeer.subnet_aliases)} columns={[
+            { title: t("mesh.colAllowed"), dataIndex: "prefix", render: prefix => prefix ? <Text code copyable>{prefix}</Text> : <Text type="secondary">—</Text> },
+            { title: t("mesh.adv.alias"), dataIndex: "alias", render: alias => alias ? <Text code copyable>{alias}</Text> : <Text type="secondary">—</Text> },
+            { title: t("files.routeType"), key: "kind", width: 100, render: (_, row) => <Text type="secondary">{row.kind === "exit" ? t("mesh.peerDetails.exitDevice") : t("files.subnet")}</Text> },
           ]} locale={{ emptyText: t("mesh.peerDetails.noSubnets") }} /></section>
           <section><Title level={5}>{t("mesh.colServices")}</Title><Table size="small" pagination={false} scroll={{ x: 450 }} rowKey={service => `${service.name}/${service.proto}/${service.port}`} dataSource={connectionPeer.services || []} locale={{ emptyText: t("files.noServices") }} columns={[
             { title: t("mesh.colServices"), dataIndex: "name" },
@@ -994,7 +1022,8 @@ function PeerDetailsPopover({ peer, section, open, onOpenChange, children }: {
   onOpenChange: (open: boolean) => void; children: React.ReactElement;
 }) {
   const { t } = useTranslation();
-  const { overlay, routes, exits } = peerAddresses(peer?.allowed_ips);
+  const { overlay, exits } = peerAddresses(peer?.allowed_ips);
+  const subnetRows = peerSubnetRows(peer?.allowed_ips, peer?.subnet_aliases).filter((row) => row.kind === "subnet");
   const name = peer.name || shortKey(peer.public_key);
   const title = t(section === "routes" ? "mesh.peerDetails.routesTitle" : "mesh.peerDetails.servicesTitle", { device: name });
   return <Popover open={open} onOpenChange={onOpenChange} trigger="click" placement="bottomLeft" autoAdjustOverflow destroyOnHidden
@@ -1003,7 +1032,12 @@ function PeerDetailsPopover({ peer, section, open, onOpenChange, children }: {
       maxWidth: "calc(100vw - 56px)", maxHeight: "min(320px, 50vh)", overflow: "auto" }}>
     {section === "routes" ? (
       <Space direction="vertical" size={8} style={{ width: "100%" }}>
-        {routes.length === 0 ? <Text type="secondary">{t("mesh.peerDetails.noSubnets")}</Text> : routes.map((route) => <Text key={route} code copyable={{ text: route }}>{route}</Text>)}
+        {subnetRows.length === 0 ? <Text type="secondary">{t("mesh.peerDetails.noSubnets")}</Text> : subnetRows.map((row) => (
+          <Space key={row.key} size={6} wrap>
+            {row.prefix ? <Text code copyable={{ text: row.prefix }}>{row.prefix}</Text> : <Text type="secondary">—</Text>}
+            {row.alias && <><Text type="secondary">→</Text><Text code copyable={{ text: row.alias }}>{row.alias}</Text></>}
+          </Space>
+        ))}
         {exits.length > 0 && <Space direction="vertical" size={8}>
           <Text strong>{t("mesh.peerDetails.exitDevice")}</Text>
           <Space>{exits.map((exit) => <Tag key={exit}>{exit === "::/0" ? "IPv6" : "IPv4"}</Tag>)}</Space>
@@ -1293,6 +1327,23 @@ function MeshAdvertiseCard({ snapshot, assistSupported, receptionPending, onRece
     retry: false,
   });
   const standalone = me?.plan?.code === "standalone";
+  const { data: selfHosted } = useQuery<SelfHostedStatus>({
+    queryKey: ["selfhosted"],
+    queryFn: api.selfHosted,
+    enabled: standalone,
+    refetchInterval: 3_000,
+    retry: false,
+    throwOnError: false,
+  });
+  const shMeshState = standalone ? selfHosted?.mesh?.state : undefined;
+  const shBlocked = shMeshState === "disabled" || shMeshState === "needs_invite" || shMeshState === "cert_changed";
+  const shBlockedBanner = shMeshState === "disabled"
+    ? t("selfHosted.disabledBanner")
+    : shMeshState === "needs_invite"
+      ? t("selfHosted.needsInvite")
+      : shMeshState === "cert_changed"
+        ? t("selfHosted.certTitleMesh")
+        : "";
   const activeOrg = me?.org?.id;
   const meshScope = `${standalone ? "self-hosted" : "platform"}:${activeOrg ?? ""}`;
   const orgMatches = !live?.org_id || !activeOrg || live.org_id === activeOrg;
@@ -1309,6 +1360,7 @@ function MeshAdvertiseCard({ snapshot, assistSupported, receptionPending, onRece
   const { data: orgNodes } = useQuery({
     queryKey: ["mesh-org-nodes"],
     queryFn: api.meshOrgNodes,
+    enabled: !shBlocked,
     staleTime: 60_000,
     retry: false,
     throwOnError: false,
@@ -1323,11 +1375,15 @@ function MeshAdvertiseCard({ snapshot, assistSupported, receptionPending, onRece
     devicePending: boolean;
   }>();
   const waitingAfterSave = savedAt > 0 && statusAt <= savedAt;
-  const statusSynced = orgMatches && !statusError && !waitingAfterSave && !!live?.up && !!live.netmap_seen;
+  const statusSynced = !shBlocked && orgMatches && !statusError && !waitingAfterSave && !!live?.up && !!live.netmap_seen;
   useEffect(() => {
+    if (shBlocked) {
+      setLastSynced(undefined);
+      return;
+    }
     if (statusSynced && live && data)
       setLastSynced({ scope: meshScope, mesh: live, settings: data, devicePending });
-  }, [statusSynced, live, data, meshScope, devicePending]);
+  }, [shBlocked, statusSynced, live, data, meshScope, devicePending]);
 
   // Each switch gates its own inputs; the values persist while a switch is off
   // so toggling back doesn't lose what you typed.
@@ -1529,7 +1585,15 @@ function MeshAdvertiseCard({ snapshot, assistSupported, receptionPending, onRece
   // No card title: the 路由 tab above already names it.
   return (
     <Card size="small">
-      {!statusSynced && (savedAt > 0 || alreadyAdvertising || (data.alias_hosts?.length ?? 0) > 0) && (
+      {shBlocked && (
+        <Alert
+          type={shMeshState === "disabled" ? "error" : "warning"}
+          showIcon
+          style={{ marginBottom: 12 }}
+          message={shBlockedBanner}
+        />
+      )}
+      {!shBlocked && !statusSynced && (savedAt > 0 || alreadyAdvertising || (data.alias_hosts?.length ?? 0) > 0) && (
         <Alert type="info" showIcon message={syncingMessage}
           description={previous ? t("mesh.adv.lastSyncedResults") : undefined} />
       )}

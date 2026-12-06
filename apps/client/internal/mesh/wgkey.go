@@ -73,6 +73,15 @@ func LoadOrCreateKey(path string) (PrivateKey, error) {
 	return k, nil
 }
 
+// LoadKey reads an existing identity without generating a replacement.
+func LoadKey(path string) (PrivateKey, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return PrivateKey{}, err
+	}
+	return parseKeyFile(raw)
+}
+
 func parseKeyFile(raw []byte) (PrivateKey, error) {
 	s := ""
 	for _, b := range raw {

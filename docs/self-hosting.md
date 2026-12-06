@@ -101,33 +101,36 @@ calabi http 8080
 
 On a phone, scan the invite's QR code in the Calabi app.
 
-Managing devices, updates and backups of the bundle: its
-[README](../deploy/server/README.md). The rest of this page covers each part and
-every setting.
+Managing devices, enabling the optional `calabi-manager` web administration UI
+(`COMPOSE_PROFILES=manager` + `CALABI_COORD_SELFHOST_ROUTE_POLICY=managed`),
+updates and backups of the bundle: its [README](../deploy/server/README.md). The
+rest of this page covers each part and every setting.
 
 ---
 
 ## Get the binaries
 
-The [releases page](https://github.com/calabinet/calabi/releases) has all three
-for Linux (amd64, arm64, armv7), macOS (amd64, arm64) and Windows (amd64,
-arm64), with a `build-manifest.json` for rebuilding them from this source. There
-are docker images too (amd64, arm64): `calabinet/calabi-coord`,
-`calabinet/calabi-edge` and `calabinet/calabi`.
+The [releases page](https://github.com/calabinet/calabi/releases) has all four
+(`calabi`, `calabi-edge`, `calabi-coord`, and the optional `calabi-manager` web
+admin UI) for Linux (amd64, arm64, armv7), macOS (amd64, arm64) and Windows
+(amd64, arm64), with a `build-manifest.json` for rebuilding them from this
+source. There are docker images too (amd64, arm64): `calabinet/calabi-coord`,
+`calabinet/calabi-edge`, `calabinet/calabi-manager` and `calabinet/calabi`.
 
 To build them yourself (Go 1.25+):
 
 ```bash
 # from the repo root
-make build       # → bin/calabi, bin/calabi-edge, bin/calabi-coord
+make build       # → bin/calabi, bin/calabi-edge, bin/calabi-coord, bin/calabi-manager
 ```
 
 Or directly (on Windows, name the outputs `*.exe`):
 
 ```bash
-( cd apps/client       && go build -o calabi       ./cmd/calabi )
-( cd apps/calabi-edge  && go build -o calabi-edge  ./cmd/calabi-edge )
-( cd apps/calabi-coord && go build -o calabi-coord ./cmd/calabi-coord )
+( cd apps/client         && go build -o calabi         ./cmd/calabi )
+( cd apps/calabi-edge    && go build -o calabi-edge    ./cmd/calabi-edge )
+( cd apps/calabi-coord   && go build -o calabi-coord   ./cmd/calabi-coord )
+( cd apps/calabi-manager && go build -o calabi-manager ./cmd/calabi-manager )
 ```
 
 To cross-compile, set `GOOS`/`GOARCH` (e.g.
@@ -171,6 +174,7 @@ CALABI_COORD_DERP_STUN_PORT=3478 \
 | `CALABI_COORD_DERP_MAP_FILE` | several relays: a JSON file (see `apps/calabi-coord/examples/derp-map.example.json`) |
 | `CALABI_COORD_AUTHKEYS_FILE` | your own permanent keys, optional. JSON: `{"key": {"meshnet": 1, "tags": ["tag:laptop"]}}` |
 | `CALABI_COORD_POLICY_FILE` | the [ACL](#acls) file. Unset = every device in a meshnet reaches every other |
+| `CALABI_COORD_SELFHOST_ROUTE_POLICY` | `legacy` (default, auto-approves advertised routes for backwards compatibility) or `managed` (routes, exit nodes, and host aliases wait for explicit approval via `calabi-coord route approve` or `calabi-manager`) |
 | `CALABI_COORD_NODE_QUOTA` | the most devices per meshnet. Unset or `0` = no limit |
 | `CALABI_COORD_TLS_CERT_FILE` / `_KEY_FILE` | your own certificate, both or neither. Neither = a self-signed one ([its certificate](#the-coordinators-certificate)) |
 | `CALABI_COORD_TLS_DIR` | where the self-signed certificate is kept. Default `./coord-tls` |
@@ -728,7 +732,7 @@ work with a self-hosted server:
 
 - `calabi login`, `logout`, `org`, `certs`, `domains`, `clients`;
 - managed edges in several regions, and choosing among them;
-- accounts, organizations, billing, and the web console;
+- accounts, organizations, billing, and the hosted multi-tenant web console (self-hosted servers can enable the optional single-meshnet `calabi-manager` web UI);
 - automatic Let's Encrypt certificates for endpoint domains.
 
 ---

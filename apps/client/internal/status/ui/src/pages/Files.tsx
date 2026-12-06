@@ -10,7 +10,7 @@ import { useTranslation } from "react-i18next";
 import { FileWebContext, fileAction as dispatchFileAction, fileWebRequest as dispatchFileWebRequest, hasBrowserFiles, hasNativeFiles, useFileSupport, type FileSource, type FileSnapshot } from "../api/files";
 import { api } from "../api/client";
 import { fileTargets } from "../lib/fileTargets";
-import { fileRecords, fileRecordMatches, fileRequests, fileJobState, fileJobSummary, fileRecordTime, type FileRecord } from "../lib/fileRecords";
+import { fileRecords, fileRecordMatches, fileRequests, fileJobState, fileJobSummary, fileRecordTime, fileRecordDisplayTime, formatFileTimestamp, type FileRecord } from "../lib/fileRecords";
 import { fileErrorKey, fileJobErrorKey } from "../lib/fileErrors";
 import "../styles/files.css";
 import FileBrowser from "./FileBrowser";
@@ -147,10 +147,11 @@ export function FileTransfers({ blockIncoming }: { blockIncoming?: boolean }) {
     const remaining = job?.remaining_seconds || transfer.remaining_seconds || 0;
     const progress = preparation?.phase === "hashing" ? percent(preparation.bytes, preparation.size) : percent(summary?.offset ?? transfer.offset, summary?.size ?? transfer.size);
     const showProgress = !!preparation && preparation.phase === "hashing" || active && job?.state !== "cancelled" && status !== "connecting" && status !== "waiting";
+    const timestamp = formatFileTimestamp(fileRecordDisplayTime(row));
     return { key: row.key, created: fileRecordTime(row), direction: directionBadge(outgoing), file: <div className="files-task-file">
       <span className="files-file-icon"><MeshGlyph name={batchFiles ? "transfer" : fileGlyph(name)} /></span><div className="files-task-description">
         {batchFiles ? <div className="files-batch-list">{batchFiles.map((file, index) => <div className="files-batch-file" key={`${index}/${file.id}`}><MeshGlyph name={fileGlyph(file.name)} /><div><Typography.Text className="files-task-name">{file.name || t("files.unnamed")}</Typography.Text><Typography.Text type="secondary" className="files-secondary">{bytes(file.size)}</Typography.Text></div></div>)}</div> : <Typography.Text className="files-task-name">{name}</Typography.Text>}
-        <div className="files-task-context">{directionBadge(outgoing)}<span className="files-task-peer">{t(outgoing ? "files.toPeer" : "files.fromPeer", { device: label })}</span>{label !== ip && <span className="files-peer-ip">{ip}</span>}</div>
+        <div className="files-task-context">{directionBadge(outgoing)}<span className="files-task-peer">{t(outgoing ? "files.toPeer" : "files.fromPeer", { device: label })}</span>{label !== ip && <span className="files-peer-ip">{ip}</span>}{timestamp && <time className="files-task-time" dateTime={new Date(fileRecordDisplayTime(row)).toISOString()} title={timestamp.full}>{timestamp.short}</time>}</div>
         {count > 1 && <Typography.Text type="secondary" className="files-secondary">{job && job.state !== "completed" ? t("files.batchPosition", { index: Math.min(job.progress.index + 1, count), count }) : t("files.batchCount", { count })}</Typography.Text>}
       </div></div>, progress: <div className="files-task-progress">
         <div className="files-progress-meta"><Typography.Text type={taskError || status === "failed" ? "warning" : "secondary"}>{state(status)}</Typography.Text>{showProgress && <span>{progress}%</span>}</div>
@@ -179,12 +180,14 @@ export function FileTransfers({ blockIncoming }: { blockIncoming?: boolean }) {
   const waitingRows = requests.map(request => {
     const first = request.waiting[0];
     const total = request.waiting.reduce((sum, row) => sum + row.transfer.size, 0);
+    const created = Math.max(...request.rows.map(row => row.transfer.created_unix_ms || 0));
+    const timestamp = formatFileTimestamp(created);
     return {
       key: `request/${request.key}`,
-      created: Math.max(...request.rows.map(row => row.transfer.created_unix_ms || 0)),
+      created,
       file: <div className="files-task-file"><span className="files-file-icon"><MeshGlyph name="inbox" /></span><div className="files-task-description">
         {request.waiting.map(row => <Typography.Text key={row.transfer.id} className="files-task-name">{row.transfer.name}</Typography.Text>)}
-        <div className="files-task-context">{directionBadge(false)}<span className="files-task-peer">{t("files.fromPeer", { device: peerName(first.ip, first.device_key) })}</span>{peerName(first.ip, first.device_key) !== first.ip && <span className="files-peer-ip">{first.ip}</span>}</div>
+        <div className="files-task-context">{directionBadge(false)}<span className="files-task-peer">{t("files.fromPeer", { device: peerName(first.ip, first.device_key) })}</span>{peerName(first.ip, first.device_key) !== first.ip && <span className="files-peer-ip">{first.ip}</span>}{timestamp && <time className="files-task-time" dateTime={new Date(created).toISOString()} title={timestamp.full}>{timestamp.short}</time>}</div>
       </div></div>,
       progress: <div className="files-task-progress"><Typography.Text type="secondary">{state("waiting")}</Typography.Text><Typography.Text className="files-secondary">{t("files.batchCount", { count: request.waiting.length })} · {bytes(total)}</Typography.Text>{!request.complete && <span className="files-secondary">{t("files.waitingBatch")}</span>}</div>,
       actions: <Space wrap className="files-task-actions"><Button size="small" type="text" disabled={busy} onClick={() => run("decide", { ids: request.waiting.map(row => row.transfer.id), accept: false })}>{t("files.decline")}</Button><Button size="small" type="primary" disabled={busy || !request.complete} onClick={() => Modal.confirm({ title: t("files.accept"), content: <ul>{request.waiting.map(row => <li key={row.transfer.id}>{row.transfer.name} · {bytes(row.transfer.size)}</li>)}</ul>, onOk: () => mutation.mutateAsync({ action: "decide", ids: request.waiting.map(row => row.transfer.id), accept: true }).then(() => undefined) })}>{t("files.acceptShort")}</Button></Space>,

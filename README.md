@@ -71,7 +71,7 @@ be off on a device while its endpoints run.
 ### What is in this repository
 
 The data plane: the `calabi` client, the `calabi-edge` data node, and the
-`calabi-coord` coordinator. Everything needed to run endpoints and a mesh on
+`calabi-coord` coordinator, plus the optional `calabi-manager` web interface. Everything needed to run endpoints and a mesh on
 your own machines is here. Self-hosted, it needs no account and connects to no
 service of ours.
 
@@ -97,9 +97,10 @@ a web console. That part is a separate product and is not in this repository.
 |---|---|---|
 | `calabi` | the client — opens endpoints, joins the mesh, serves the local web console | your laptop, a server, a Pi |
 | `calabi-edge` | the data plane. `role: tunnel` receives the requests for endpoints; `role: mesh` is a mesh relay + STUN responder; `role: both` does both | a host your devices and callers can reach |
-| `calabi-coord` | the coordinator — every device's identity: invites, device registry, IP allocation, ACLs; names the edge and signs the grants it accepts | one host, reachable by your devices |
+| `calabi-coord` | the coordinator — every device's identity: invites, device registry and IP allocation; names the edge and signs the grants it accepts | one host, reachable by your devices |
+| `calabi-manager` | optional browser administration for devices, route approvals, services, endpoints and invitations | alongside your coordinator |
 
-The three binaries are pure Go, `CGO_ENABLED=0`, no runtime dependencies.
+The four binaries are pure Go, `CGO_ENABLED=0`, no runtime dependencies.
 `calabi-coord` and `calabi-edge` together are your server; the client runs on
 each device.
 
@@ -151,9 +152,7 @@ each device.
 - **A switch on each device** — `calabi mesh down`, or the console, takes a
   device out of the mesh and leaves its endpoints running; `calabi mesh up` puts
   it back.
-- **ACLs** — a JSON policy file of groups and rules decides which devices may
-  reach which, on which ports. It reloads when changed; a broken file denies all
-  traffic.
+- **Self-hosted mesh access** — enrolled devices can reach each other. Route approvals are managed separately; mesh ACLs and connection auditing are hosted-platform features.
 - **Subnet routers and exit devices** — share a LAN behind one device with the
   whole mesh, or keep a device behind a network you run by sending its traffic
   through one of your own machines there. A Linux device can share a subnet or
@@ -188,7 +187,7 @@ month's traffic. Available in 10 languages.
 Requires Go 1.25+.
 
 ```bash
-make build          # → bin/calabi, bin/calabi-edge, bin/calabi-coord
+make build          # → bin/calabi, bin/calabi-edge, bin/calabi-coord, bin/calabi-manager
 ```
 
 Or directly on Linux/macOS:
@@ -197,6 +196,7 @@ Or directly on Linux/macOS:
 ( cd apps/client       && go build -o calabi       ./cmd/calabi )
 ( cd apps/calabi-edge  && go build -o calabi-edge  ./cmd/calabi-edge )
 ( cd apps/calabi-coord && go build -o calabi-coord ./cmd/calabi-coord )
+( cd apps/calabi-manager && go build -o calabi-manager ./cmd/calabi-manager )
 ```
 
 `make build` adds the `.exe` suffix automatically on Windows. To cross-compile:
@@ -208,11 +208,11 @@ On Windows, use the guarded PowerShell 7 build entry point from the repository r
 pwsh -NoProfile -File scripts/dev/build.ps1 go build -o bin/calabi.exe ./apps/client/cmd/calabi
 pwsh -NoProfile -File scripts/dev/build.ps1 go build -o bin/calabi-edge.exe ./apps/calabi-edge/cmd/calabi-edge
 pwsh -NoProfile -File scripts/dev/build.ps1 go build -o bin/calabi-coord.exe ./apps/calabi-coord/cmd/calabi-coord
+pwsh -NoProfile -File scripts/dev/build.ps1 go build -o bin/calabi-manager.exe ./apps/calabi-manager/cmd/calabi-manager
 ```
 
-Every release also has all three prebuilt, for 7 platforms each — `calabi-coord`
-from 1.13 — and each as a docker image: `calabinet/calabi`,
-`calabinet/calabi-edge` and `calabinet/calabi-coord`. They are built from this
+Releases provide all four programs prebuilt for 7 platforms each, including `calabi-manager` from 2.13.0, and as Docker images: `calabinet/calabi`,
+`calabinet/calabi-edge`, `calabinet/calabi-coord` and `calabinet/calabi-manager`. They are built from this
 repository; see [below](#releases-and-checking-them-yourself).
 
 ### Client repositories
@@ -220,7 +220,7 @@ repository; see [below](#releases-and-checking-them-yourself).
 <!-- &nbsp; prevents GitHub from wrapping short column values across lines. -->
 | Repository | What&nbsp;it&nbsp;provides |
 |---|---|
-| **[calabi](https://github.com/calabinet/calabi)** | Core CLI/daemon (`calabi`), edge node (`calabi-edge`), coordinator (`calabi-coord`), and local web console (this repository) |
+| **[calabi](https://github.com/calabinet/calabi)** | Core CLI/daemon (`calabi`), edge node (`calabi-edge`), coordinator (`calabi-coord`), self-hosted administration (`calabi-manager`), and local web console (this repository) |
 | **[calabi-desktop](https://github.com/calabinet/calabi-desktop)** | Native Windows and macOS desktop app (tray, system service, RDP, SSH/SFTP, file transfers) |
 | **[calabi-android](https://github.com/calabinet/calabi-android)** | Native Android app (mesh, file transfers, mobile RDP) |
 | **[calabi-openwrt](https://github.com/calabinet/calabi-openwrt)** | OpenWrt packages and LuCI web interface (mesh, subnet routing, local services) |

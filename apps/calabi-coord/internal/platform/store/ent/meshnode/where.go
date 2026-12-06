@@ -154,6 +154,21 @@ func Os(v string) predicate.MeshNode {
 	return predicate.MeshNode(sql.FieldEQ(FieldOs, v))
 }
 
+// ClientType applies equality check predicate on the "client_type" field. It's identical to ClientTypeEQ.
+func ClientType(v string) predicate.MeshNode {
+	return predicate.MeshNode(sql.FieldEQ(FieldClientType, v))
+}
+
+// AppVersion applies equality check predicate on the "app_version" field. It's identical to AppVersionEQ.
+func AppVersion(v string) predicate.MeshNode {
+	return predicate.MeshNode(sql.FieldEQ(FieldAppVersion, v))
+}
+
+// CoreVersion applies equality check predicate on the "core_version" field. It's identical to CoreVersionEQ.
+func CoreVersion(v string) predicate.MeshNode {
+	return predicate.MeshNode(sql.FieldEQ(FieldCoreVersion, v))
+}
+
 // BlockIncoming applies equality check predicate on the "block_incoming" field. It's identical to BlockIncomingEQ.
 func BlockIncoming(v bool) predicate.MeshNode {
 	return predicate.MeshNode(sql.FieldEQ(FieldBlockIncoming, v))
@@ -182,6 +197,11 @@ func TagsJSON(v string) predicate.MeshNode {
 // Approved applies equality check predicate on the "approved" field. It's identical to ApprovedEQ.
 func Approved(v bool) predicate.MeshNode {
 	return predicate.MeshNode(sql.FieldEQ(FieldApproved, v))
+}
+
+// MeshDisabled applies equality check predicate on the "mesh_disabled" field. It's identical to MeshDisabledEQ.
+func MeshDisabled(v bool) predicate.MeshNode {
+	return predicate.MeshNode(sql.FieldEQ(FieldMeshDisabled, v))
 }
 
 // Disabled applies equality check predicate on the "disabled" field. It's identical to DisabledEQ.
@@ -1349,6 +1369,201 @@ func OsContainsFold(v string) predicate.MeshNode {
 	return predicate.MeshNode(sql.FieldContainsFold(FieldOs, v))
 }
 
+// ClientTypeEQ applies the EQ predicate on the "client_type" field.
+func ClientTypeEQ(v string) predicate.MeshNode {
+	return predicate.MeshNode(sql.FieldEQ(FieldClientType, v))
+}
+
+// ClientTypeNEQ applies the NEQ predicate on the "client_type" field.
+func ClientTypeNEQ(v string) predicate.MeshNode {
+	return predicate.MeshNode(sql.FieldNEQ(FieldClientType, v))
+}
+
+// ClientTypeIn applies the In predicate on the "client_type" field.
+func ClientTypeIn(vs ...string) predicate.MeshNode {
+	return predicate.MeshNode(sql.FieldIn(FieldClientType, vs...))
+}
+
+// ClientTypeNotIn applies the NotIn predicate on the "client_type" field.
+func ClientTypeNotIn(vs ...string) predicate.MeshNode {
+	return predicate.MeshNode(sql.FieldNotIn(FieldClientType, vs...))
+}
+
+// ClientTypeGT applies the GT predicate on the "client_type" field.
+func ClientTypeGT(v string) predicate.MeshNode {
+	return predicate.MeshNode(sql.FieldGT(FieldClientType, v))
+}
+
+// ClientTypeGTE applies the GTE predicate on the "client_type" field.
+func ClientTypeGTE(v string) predicate.MeshNode {
+	return predicate.MeshNode(sql.FieldGTE(FieldClientType, v))
+}
+
+// ClientTypeLT applies the LT predicate on the "client_type" field.
+func ClientTypeLT(v string) predicate.MeshNode {
+	return predicate.MeshNode(sql.FieldLT(FieldClientType, v))
+}
+
+// ClientTypeLTE applies the LTE predicate on the "client_type" field.
+func ClientTypeLTE(v string) predicate.MeshNode {
+	return predicate.MeshNode(sql.FieldLTE(FieldClientType, v))
+}
+
+// ClientTypeContains applies the Contains predicate on the "client_type" field.
+func ClientTypeContains(v string) predicate.MeshNode {
+	return predicate.MeshNode(sql.FieldContains(FieldClientType, v))
+}
+
+// ClientTypeHasPrefix applies the HasPrefix predicate on the "client_type" field.
+func ClientTypeHasPrefix(v string) predicate.MeshNode {
+	return predicate.MeshNode(sql.FieldHasPrefix(FieldClientType, v))
+}
+
+// ClientTypeHasSuffix applies the HasSuffix predicate on the "client_type" field.
+func ClientTypeHasSuffix(v string) predicate.MeshNode {
+	return predicate.MeshNode(sql.FieldHasSuffix(FieldClientType, v))
+}
+
+// ClientTypeEqualFold applies the EqualFold predicate on the "client_type" field.
+func ClientTypeEqualFold(v string) predicate.MeshNode {
+	return predicate.MeshNode(sql.FieldEqualFold(FieldClientType, v))
+}
+
+// ClientTypeContainsFold applies the ContainsFold predicate on the "client_type" field.
+func ClientTypeContainsFold(v string) predicate.MeshNode {
+	return predicate.MeshNode(sql.FieldContainsFold(FieldClientType, v))
+}
+
+// AppVersionEQ applies the EQ predicate on the "app_version" field.
+func AppVersionEQ(v string) predicate.MeshNode {
+	return predicate.MeshNode(sql.FieldEQ(FieldAppVersion, v))
+}
+
+// AppVersionNEQ applies the NEQ predicate on the "app_version" field.
+func AppVersionNEQ(v string) predicate.MeshNode {
+	return predicate.MeshNode(sql.FieldNEQ(FieldAppVersion, v))
+}
+
+// AppVersionIn applies the In predicate on the "app_version" field.
+func AppVersionIn(vs ...string) predicate.MeshNode {
+	return predicate.MeshNode(sql.FieldIn(FieldAppVersion, vs...))
+}
+
+// AppVersionNotIn applies the NotIn predicate on the "app_version" field.
+func AppVersionNotIn(vs ...string) predicate.MeshNode {
+	return predicate.MeshNode(sql.FieldNotIn(FieldAppVersion, vs...))
+}
+
+// AppVersionGT applies the GT predicate on the "app_version" field.
+func AppVersionGT(v string) predicate.MeshNode {
+	return predicate.MeshNode(sql.FieldGT(FieldAppVersion, v))
+}
+
+// AppVersionGTE applies the GTE predicate on the "app_version" field.
+func AppVersionGTE(v string) predicate.MeshNode {
+	return predicate.MeshNode(sql.FieldGTE(FieldAppVersion, v))
+}
+
+// AppVersionLT applies the LT predicate on the "app_version" field.
+func AppVersionLT(v string) predicate.MeshNode {
+	return predicate.MeshNode(sql.FieldLT(FieldAppVersion, v))
+}
+
+// AppVersionLTE applies the LTE predicate on the "app_version" field.
+func AppVersionLTE(v string) predicate.MeshNode {
+	return predicate.MeshNode(sql.FieldLTE(FieldAppVersion, v))
+}
+
+// AppVersionContains applies the Contains predicate on the "app_version" field.
+func AppVersionContains(v string) predicate.MeshNode {
+	return predicate.MeshNode(sql.FieldContains(FieldAppVersion, v))
+}
+
+// AppVersionHasPrefix applies the HasPrefix predicate on the "app_version" field.
+func AppVersionHasPrefix(v string) predicate.MeshNode {
+	return predicate.MeshNode(sql.FieldHasPrefix(FieldAppVersion, v))
+}
+
+// AppVersionHasSuffix applies the HasSuffix predicate on the "app_version" field.
+func AppVersionHasSuffix(v string) predicate.MeshNode {
+	return predicate.MeshNode(sql.FieldHasSuffix(FieldAppVersion, v))
+}
+
+// AppVersionEqualFold applies the EqualFold predicate on the "app_version" field.
+func AppVersionEqualFold(v string) predicate.MeshNode {
+	return predicate.MeshNode(sql.FieldEqualFold(FieldAppVersion, v))
+}
+
+// AppVersionContainsFold applies the ContainsFold predicate on the "app_version" field.
+func AppVersionContainsFold(v string) predicate.MeshNode {
+	return predicate.MeshNode(sql.FieldContainsFold(FieldAppVersion, v))
+}
+
+// CoreVersionEQ applies the EQ predicate on the "core_version" field.
+func CoreVersionEQ(v string) predicate.MeshNode {
+	return predicate.MeshNode(sql.FieldEQ(FieldCoreVersion, v))
+}
+
+// CoreVersionNEQ applies the NEQ predicate on the "core_version" field.
+func CoreVersionNEQ(v string) predicate.MeshNode {
+	return predicate.MeshNode(sql.FieldNEQ(FieldCoreVersion, v))
+}
+
+// CoreVersionIn applies the In predicate on the "core_version" field.
+func CoreVersionIn(vs ...string) predicate.MeshNode {
+	return predicate.MeshNode(sql.FieldIn(FieldCoreVersion, vs...))
+}
+
+// CoreVersionNotIn applies the NotIn predicate on the "core_version" field.
+func CoreVersionNotIn(vs ...string) predicate.MeshNode {
+	return predicate.MeshNode(sql.FieldNotIn(FieldCoreVersion, vs...))
+}
+
+// CoreVersionGT applies the GT predicate on the "core_version" field.
+func CoreVersionGT(v string) predicate.MeshNode {
+	return predicate.MeshNode(sql.FieldGT(FieldCoreVersion, v))
+}
+
+// CoreVersionGTE applies the GTE predicate on the "core_version" field.
+func CoreVersionGTE(v string) predicate.MeshNode {
+	return predicate.MeshNode(sql.FieldGTE(FieldCoreVersion, v))
+}
+
+// CoreVersionLT applies the LT predicate on the "core_version" field.
+func CoreVersionLT(v string) predicate.MeshNode {
+	return predicate.MeshNode(sql.FieldLT(FieldCoreVersion, v))
+}
+
+// CoreVersionLTE applies the LTE predicate on the "core_version" field.
+func CoreVersionLTE(v string) predicate.MeshNode {
+	return predicate.MeshNode(sql.FieldLTE(FieldCoreVersion, v))
+}
+
+// CoreVersionContains applies the Contains predicate on the "core_version" field.
+func CoreVersionContains(v string) predicate.MeshNode {
+	return predicate.MeshNode(sql.FieldContains(FieldCoreVersion, v))
+}
+
+// CoreVersionHasPrefix applies the HasPrefix predicate on the "core_version" field.
+func CoreVersionHasPrefix(v string) predicate.MeshNode {
+	return predicate.MeshNode(sql.FieldHasPrefix(FieldCoreVersion, v))
+}
+
+// CoreVersionHasSuffix applies the HasSuffix predicate on the "core_version" field.
+func CoreVersionHasSuffix(v string) predicate.MeshNode {
+	return predicate.MeshNode(sql.FieldHasSuffix(FieldCoreVersion, v))
+}
+
+// CoreVersionEqualFold applies the EqualFold predicate on the "core_version" field.
+func CoreVersionEqualFold(v string) predicate.MeshNode {
+	return predicate.MeshNode(sql.FieldEqualFold(FieldCoreVersion, v))
+}
+
+// CoreVersionContainsFold applies the ContainsFold predicate on the "core_version" field.
+func CoreVersionContainsFold(v string) predicate.MeshNode {
+	return predicate.MeshNode(sql.FieldContainsFold(FieldCoreVersion, v))
+}
+
 // BlockIncomingEQ applies the EQ predicate on the "block_incoming" field.
 func BlockIncomingEQ(v bool) predicate.MeshNode {
 	return predicate.MeshNode(sql.FieldEQ(FieldBlockIncoming, v))
@@ -1472,6 +1687,16 @@ func ApprovedEQ(v bool) predicate.MeshNode {
 // ApprovedNEQ applies the NEQ predicate on the "approved" field.
 func ApprovedNEQ(v bool) predicate.MeshNode {
 	return predicate.MeshNode(sql.FieldNEQ(FieldApproved, v))
+}
+
+// MeshDisabledEQ applies the EQ predicate on the "mesh_disabled" field.
+func MeshDisabledEQ(v bool) predicate.MeshNode {
+	return predicate.MeshNode(sql.FieldEQ(FieldMeshDisabled, v))
+}
+
+// MeshDisabledNEQ applies the NEQ predicate on the "mesh_disabled" field.
+func MeshDisabledNEQ(v bool) predicate.MeshNode {
+	return predicate.MeshNode(sql.FieldNEQ(FieldMeshDisabled, v))
 }
 
 // DisabledEQ applies the EQ predicate on the "disabled" field.

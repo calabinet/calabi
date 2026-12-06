@@ -58,6 +58,14 @@ const minNodeProtocolVersion uint32 = 2
 // member could speak for a colleague's device. A session exists only for a node
 // that proved it holds its private key at registration.
 func (s *Server) authorizeNode(ctx context.Context, token string, nodeID int64) (*core.Node, error) {
+	node, err := s.authorizeLiveSession(ctx, token, nodeID)
+	if err == nil && !s.coord.AllowsMeshNode(node) {
+		return nil, status.Error(codes.PermissionDenied, "node mesh is disabled")
+	}
+	return node, err
+}
+
+func (s *Server) authorizeLiveSession(ctx context.Context, token string, nodeID int64) (*core.Node, error) {
 	if token == "" {
 		return nil, status.Error(codes.Unauthenticated, "session_token is required")
 	}
@@ -175,7 +183,7 @@ func (s *Server) admittedBy(ctx context.Context, meshnet core.MeshnetID, key mes
 // session. The node keeps its record and address; it comes back only by
 // enrolling with an auth key.
 func (s *Server) SignOut(ctx context.Context, req *meshpb.SignOutRequest) (*meshpb.SignOutResponse, error) {
-	node, err := s.authorizeNode(ctx, req.GetSessionToken(), 0)
+	node, err := s.authorizeLiveSession(ctx, req.GetSessionToken(), 0)
 	if err != nil {
 		return nil, err
 	}
@@ -331,17 +339,23 @@ func (s *Server) RegisterNode(ctx context.Context, req *meshpb.RegisterNodeReque
 	if err := meshproto.OpenRegisterProof(pending.ch, pending.ephPriv, nodeKey, req.GetRegisterProof()); err != nil {
 		return nil, status.Error(codes.Unauthenticated, "registration proof rejected: the caller does not hold this node key")
 	}
-	if reauth {
-		// What a credential got checked for on every reconnect until now: a
-		// revoked API key, a removed member, a suspended account. Asked only
-		// here, after the proof, so a caller that is not the device costs the
-		// identity service nothing.
+	deviceAuthorizer, checksDevice := s.auth.(interface {
+		AuthorizeDeviceRegistration(context.Context, core.MeshnetID, string, meshproto.NodeKey) error
+	})
+	if reauth || (checksDevice && ident.Principal != "") {
+		// Check account and device access after the key proof. Standalone
+		// authenticators check principal reauthorization as before.
 		identityStarted := time.Now()
-		err := s.auth.Reauthorize(ctx, meshnet, ident.Principal)
+		var err error
+		if checksDevice {
+			err = deviceAuthorizer.AuthorizeDeviceRegistration(ctx, meshnet, ident.Principal, nodeKey)
+		} else {
+			err = s.auth.Reauthorize(ctx, meshnet, ident.Principal)
+		}
 		s.coord.Performance.Stages.Observe(core.IdentityCheck, identityStarted)
 		if err != nil {
 			if errors.Is(err, core.ErrAuthDenied) {
-				return nil, status.Error(codes.Unauthenticated, "what this device enrolled with no longer admits it; enroll with an auth key")
+				return nil, status.Error(codes.Unauthenticated, "device enrollment is no longer permitted")
 			}
 			return nil, status.Error(codes.Unavailable, "cannot confirm this device's enrollment right now")
 		}
@@ -370,6 +384,14 @@ func (s *Server) RegisterNode(ctx context.Context, req *meshpb.RegisterNodeReque
 		DeviceFingerprint: req.GetDeviceFingerprint(),
 		OS:                req.GetOs(),
 		BlockIncoming:     req.BlockIncoming,
+	}
+	switch req.GetClientType() {
+	case "desktop", "cli", "openwrt", "mobile", "agent":
+		if len(req.GetAppVersion()) <= 128 && len(req.GetCoreVersion()) <= 128 {
+			in.ClientType = req.GetClientType()
+			in.AppVersion = req.GetAppVersion()
+			in.CoreVersion = req.GetCoreVersion()
+		}
 	}
 	// Declarations are claims: core records them as pending and an admin
 	// confirms them. Nothing is validated here beyond shape — core drops the

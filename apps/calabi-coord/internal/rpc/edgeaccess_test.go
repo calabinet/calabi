@@ -3,12 +3,17 @@ package rpc
 import (
 	"context"
 	"crypto/ed25519"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/calabinet/calabi/apps/calabi-coord/internal/adminhttp"
 	"github.com/calabinet/calabi/apps/calabi-coord/internal/core"
 	meshproto "github.com/calabinet/calabi/pkg/mesh-proto"
 	meshpb "github.com/calabinet/calabi/pkg/mesh-proto/meshpb"
@@ -117,6 +122,76 @@ func TestEdgeAccessWithNothingConfigured(t *testing.T) {
 	}
 	if len(resp.GetEdges()) != 0 || len(resp.GetGrant()) != 0 || resp.GetGrantExpiresUnix() != 0 {
 		t.Fatalf("resp = %v, want empty", resp)
+	}
+}
+
+func TestMeshSuspensionKeepsSelfHostedEndpointsAvailable(t *testing.T) {
+	r := startSelfHostedServer(t, nil)
+	_, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.coord.RelayGrants = &core.SigningRelayGrantIssuer{Key: priv}
+	r.coord.Edges = fixedEdges{{Addr: "edge.example.com:7443", Pin: testEdgePin}}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	device := enroll(t, r.c, "file-key", "device")
+	peer := enroll(t, r.c, "file-key", "peer")
+	admin := adminhttp.New(r.coord, r.srv.notif, slog.Default())
+	setMesh := func(action string) {
+		t.Helper()
+		req := httptest.NewRequestWithContext(ctx, http.MethodPost,
+			fmt.Sprintf("/admin/meshnets/1/nodes/%d/mesh/%s", device.id, action), nil)
+		rec := httptest.NewRecorder()
+		admin.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s mesh: %d %s", action, rec.Code, rec.Body.String())
+		}
+	}
+
+	watch := func(n testNode) meshpb.Coordinator_PullNetMapClient {
+		t.Helper()
+		stream, err := r.c.PullNetMap(ctx, &meshpb.PullNetMapRequest{NodeId: n.id, SessionToken: n.token})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return stream
+	}
+	deviceStream := watch(device)
+	initial, err := deviceStream.Recv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	peerStream := watch(peer)
+	if m, err := peerStream.Recv(); err != nil || len(m.GetPeers()) != 1 {
+		t.Fatalf("initial peer map: %v, %v", m, err)
+	}
+
+	setMesh("disable")
+	if _, err := deviceStream.Recv(); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("suspended mesh stream: %v, want PermissionDenied", err)
+	}
+	if m, err := peerStream.Recv(); err != nil || len(m.GetPeers()) != 0 {
+		t.Fatalf("peer map after suspension: %v, %v", m, err)
+	}
+	view, err := openView(ctx, r.c, device)
+	if err != nil {
+		t.Fatalf("open view during mesh suspension: %v", err)
+	}
+	for _, token := range []string{device.token, view.GetViewToken()} {
+		if acc, err := r.c.GetEdgeAccess(ctx, &meshpb.GetEdgeAccessRequest{SessionToken: token}); err != nil || len(acc.GetGrant()) == 0 {
+			t.Fatalf("Edge grant during mesh suspension: %v", err)
+		}
+		if _, err := r.c.ReportTunnels(ctx, &meshpb.ReportTunnelsRequest{
+			SessionToken: token,
+			Tunnels:      []*meshpb.TunnelReport{{Name: "nas", Type: "http", Status: "online"}},
+		}); err != nil {
+			t.Fatalf("endpoint report during mesh suspension: %v", err)
+		}
+	}
+	setMesh("enable")
+	if m, err := watch(device).Recv(); err != nil || m.GetSelf().GetOverlayAddr() != initial.GetSelf().GetOverlayAddr() {
+		t.Fatalf("resuming mesh should restore the original overlay: %v, %v", m, err)
 	}
 }
 

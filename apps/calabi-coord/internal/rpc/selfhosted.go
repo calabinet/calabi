@@ -29,7 +29,7 @@ func (s *Server) authorizeReader(ctx context.Context, token string) (*core.Node,
 		return nil, status.Error(codes.Unauthenticated, "session_token is required")
 	}
 	if _, ok := s.sessions.lookup(token); ok {
-		return s.authorizeNode(ctx, token, 0)
+		return s.authorizeLiveSession(ctx, token, 0)
 	}
 	view, ok := s.sessions.lookupView(token)
 	if !ok {
@@ -187,6 +187,9 @@ func (s *Server) GetEdgeAccess(ctx context.Context, req *meshpb.GetEdgeAccessReq
 	}
 	if !node.Approved {
 		return nil, status.Error(codes.FailedPrecondition, meshproto.AwaitingApproval)
+	}
+	if allowed, reason := s.coord.EndpointsAllowedFor(ctx, node.ID); !allowed {
+		return nil, status.Error(codes.PermissionDenied, reason)
 	}
 	edges, grant := s.coord.EdgeAccess(ctx, node)
 	out := &meshpb.GetEdgeAccessResponse{Grant: grant}

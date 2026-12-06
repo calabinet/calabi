@@ -32,6 +32,7 @@ services:
       # docs). The device registry is SQLite in the coord-data volume.
       CALABI_ENV: production
       CALABI_COORD_NODE_QUOTA: ${CALABI_DEVICE_LIMIT:-0}
+      CALABI_COORD_SELFHOST_ROUTE_POLICY: ${CALABI_COORD_SELFHOST_ROUTE_POLICY:-legacy}
       # Devices reach the coordinator here; invite links carry it.
       CALABI_COORD_GRPC_ADDR: ":7012"
       CALABI_COORD_PUBLIC_ADDR: ${CALABI_PUBLIC_HOST:?set CALABI_PUBLIC_HOST in .env}:7012
@@ -116,7 +117,33 @@ services:
         EOF
         exec /usr/local/bin/app -config /tmp/edge.yaml
 
+  # Optional web admin UI for self-hosted deployments. Enable by adding
+  # `COMPOSE_PROFILES=manager` (and `CALABI_COORD_SELFHOST_ROUTE_POLICY=managed`)
+  # to `.env`, then run:
+  #   docker compose up -d
+  #   docker compose exec manager calabi-manager init-admin
+  # Listens on 127.0.0.1:9510 by default; reach remotely via SSH port forwarding,
+  # an HTTPS reverse proxy, or bind to a LAN address with CALABI_MANAGER_ADDR.
+  manager:
+    image: calabinet/calabi-manager:${CALABI_VERSION:-latest}
+    profiles: ["manager"]
+    restart: unless-stopped
+    network_mode: host
+    depends_on:
+      - coord
+    environment:
+      CALABI_MANAGER_ADDR: ${CALABI_MANAGER_ADDR:-127.0.0.1:9510}
+      CALABI_MANAGER_COORD_ADDR: 127.0.0.1:9500
+      CALABI_MANAGER_COORD_TOKEN: ${CALABI_ADMIN_TOKEN:?set CALABI_ADMIN_TOKEN in .env}
+      CALABI_MANAGER_PUBLIC_ADDR: ${CALABI_PUBLIC_HOST:?set CALABI_PUBLIC_HOST in .env}:7012
+      CALABI_MANAGER_MESHNET_ID: ${CALABI_MANAGER_MESHNET_ID:-1}
+      CALABI_MANAGER_ALLOWED_ORIGINS: ${CALABI_MANAGER_ALLOWED_ORIGINS:-}
+      CALABI_MANAGER_COOKIE_SECURE: ${CALABI_MANAGER_COOKIE_SECURE:-false}
+    volumes:
+      - manager-data:/data
+
 volumes:
   coord-data: {}
   coord-public: {}
   edge-state: {}
+  manager-data: {}

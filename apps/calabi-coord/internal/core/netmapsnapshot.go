@@ -39,7 +39,7 @@ func (c *Coordinator) PrepareNetMapSnapshot(ctx context.Context, t MeshnetID) (*
 		}
 		s.byID[n.ID] = n
 		s.used += AliasSpend(n.RouteAliases)
-		if n.Approved && !n.Disabled {
+		if n.Approved && c.AllowsMeshNode(n) {
 			s.eligible = append(s.eligible, n)
 		}
 	}
@@ -141,7 +141,7 @@ func (s *NetMapSnapshot) forSelfView(ctx context.Context, self *Node, borrowed *
 	if n := s.byID[self.ID]; n != nil {
 		self = n
 	}
-	if self.Disabled {
+	if !s.c.AllowsMeshNode(self) {
 		return nil, ErrNodeDisabled
 	}
 	nm := &NetMap{Self: *self, DERP: s.derp, RelayGrant: s.c.relayGrantFor(ctx, self)}

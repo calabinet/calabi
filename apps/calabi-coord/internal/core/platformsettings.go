@@ -2,9 +2,156 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"slices"
+	"sort"
 	"strconv"
+	"sync"
 )
+
+// MemPlatformSettingStore is an in-memory PlatformSettingStore for
+// coordinators running without a database.
+type MemPlatformSettingStore struct {
+	mu sync.RWMutex
+	m  map[string]string
+}
+
+func NewMemPlatformSettingStore() *MemPlatformSettingStore {
+	return &MemPlatformSettingStore{m: map[string]string{}}
+}
+
+func (s *MemPlatformSettingStore) GetSetting(_ context.Context, key string) (string, bool, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	v, ok := s.m[key]
+	return v, ok, nil
+}
+
+func (s *MemPlatformSettingStore) SetSetting(_ context.Context, key, value string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.m[key] = value
+	return nil
+}
+
+// SettingSelfHostEndpointSettings stores JSON-encoded EndpointSettings for a
+// self-hosted coordinator.
+const SettingSelfHostEndpointSettings = "selfhost_endpoint_settings"
+
+// EndpointSettings controls whether devices on a self-hosted coordinator may
+// acquire Edge grants and serve reverse tunnel endpoints.
+type EndpointSettings struct {
+	Enabled           bool    `json:"enabled"`
+	DisabledNodeIDs   []int64 `json:"disabled_node_ids"`
+	MaxTunnelsPerNode int     `json:"max_tunnels_per_node"`
+}
+
+func defaultEndpointSettings() EndpointSettings {
+	return EndpointSettings{
+		Enabled:         true,
+		DisabledNodeIDs: []int64{},
+	}
+}
+
+func normalizeEndpointSettings(in EndpointSettings) EndpointSettings {
+	seen := make(map[int64]bool, len(in.DisabledNodeIDs))
+	ids := make([]int64, 0, len(in.DisabledNodeIDs))
+	for _, id := range in.DisabledNodeIDs {
+		if id > 0 && !seen[id] {
+			seen[id] = true
+			ids = append(ids, id)
+		}
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	maxN := in.MaxTunnelsPerNode
+	if maxN < 0 {
+		maxN = 0
+	}
+	if maxN > maxTunnelsPerReport {
+		maxN = maxTunnelsPerReport
+	}
+	return EndpointSettings{
+		Enabled:           in.Enabled,
+		DisabledNodeIDs:   ids,
+		MaxTunnelsPerNode: maxN,
+	}
+}
+
+// EndpointSettings returns the current self-hosted endpoint settings. Defaults
+// to enabled with no per-device blocks and no custom per-node cap.
+func (c *Coordinator) EndpointSettings(ctx context.Context) (EndpointSettings, error) {
+	def := defaultEndpointSettings()
+	if c.PlatformSettings == nil {
+		return def, nil
+	}
+	raw, ok, err := c.PlatformSettings.GetSetting(ctx, SettingSelfHostEndpointSettings)
+	if err != nil {
+		return def, fmt.Errorf("core: read endpoint settings: %w", err)
+	}
+	if !ok || raw == "" {
+		return def, nil
+	}
+	var out EndpointSettings
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		return def, nil
+	}
+	return normalizeEndpointSettings(out), nil
+}
+
+// SaveEndpointSettings persists updated self-hosted endpoint settings.
+func (c *Coordinator) SaveEndpointSettings(ctx context.Context, in EndpointSettings) (EndpointSettings, error) {
+	if c.PlatformSettings == nil {
+		return EndpointSettings{}, fmt.Errorf("core: this deployment keeps no settings store")
+	}
+	norm := normalizeEndpointSettings(in)
+	raw, err := json.Marshal(norm)
+	if err != nil {
+		return EndpointSettings{}, fmt.Errorf("core: marshal endpoint settings: %w", err)
+	}
+	if err := c.PlatformSettings.SetSetting(ctx, SettingSelfHostEndpointSettings, string(raw)); err != nil {
+		return EndpointSettings{}, fmt.Errorf("core: store endpoint settings: %w", err)
+	}
+	return norm, nil
+}
+
+// SetNodeEndpointsEnabled enables or disables endpoint publishing for one node
+// within meshnet t.
+func (c *Coordinator) SetNodeEndpointsEnabled(ctx context.Context, t MeshnetID, nodeID int64, enabled bool) (EndpointSettings, error) {
+	n, err := c.Nodes.Get(ctx, nodeID)
+	if err != nil {
+		return EndpointSettings{}, err
+	}
+	if n.Meshnet != t {
+		return EndpointSettings{}, ErrNodeNotFound
+	}
+	cur, err := c.EndpointSettings(ctx)
+	if err != nil {
+		return EndpointSettings{}, err
+	}
+	if enabled {
+		cur.DisabledNodeIDs = slices.DeleteFunc(cur.DisabledNodeIDs, func(id int64) bool { return id == nodeID })
+	} else if !slices.Contains(cur.DisabledNodeIDs, nodeID) {
+		cur.DisabledNodeIDs = append(cur.DisabledNodeIDs, nodeID)
+	}
+	return c.SaveEndpointSettings(ctx, cur)
+}
+
+// EndpointsAllowedFor reports whether nodeID is currently permitted to acquire
+// an Edge grant for serving endpoints.
+func (c *Coordinator) EndpointsAllowedFor(ctx context.Context, nodeID int64) (bool, string) {
+	set, err := c.EndpointSettings(ctx)
+	if err != nil {
+		return true, ""
+	}
+	if !set.Enabled {
+		return false, "endpoints are disabled by administrator"
+	}
+	if slices.Contains(set.DisabledNodeIDs, nodeID) {
+		return false, "endpoints are disabled for this device"
+	}
+	return true, ""
+}
 
 // Platform-wide operational values an operator sets from the admin console, as
 // opposed to MeshnetSettings, which belong to the org that owns the meshnet.

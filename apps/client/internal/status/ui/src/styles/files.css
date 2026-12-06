@@ -64,6 +64,7 @@
 .files-send-drawer .ant-drawer-body { padding:4px 23px 23px; }
 .files-send-drawer .ant-drawer-footer { border-top:1px solid var(--c-line); margin:0 23px; padding:20px 0 23px; }
 .files-source-name { overflow-wrap:anywhere; min-width:0; flex:1; color:var(--c-ink); font-size:13px; }
+.files-task-time { color:var(--c-muted); font-size:12px; font-variant-numeric:tabular-nums; }
 .files-send-drawer .files-fine { display:block; margin-top:13px; color:var(--c-muted); font-size:11px; }
 @media(max-width:520px) {
   .files-toolbar > .ant-space { width:100%; justify-content:space-between; }

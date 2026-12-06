@@ -79,6 +79,9 @@ func (MeshNode) Fields() []ent.Field {
 		field.String("os").
 			Default("").
 			Comment("platform the daemon's runtime reported at registration (windows/linux/darwin). A claim, display only. Empty for nodes enrolled before it was collected — render nothing, not \"unknown\""),
+		field.String("client_type").Default(""),
+		field.String("app_version").Default(""),
+		field.String("core_version").Default(""),
 		field.Bool("block_incoming").
 			Optional().
 			Nillable().
@@ -94,6 +97,8 @@ func (MeshNode) Fields() []ent.Field {
 		field.Bool("approved").
 			Default(true).
 			Comment("device approval (MESH.8e-5): false = enrolled but not yet allowed to reach anything. Defaults TRUE so enabling approval never retroactively parks existing nodes"),
+		field.Bool("mesh_disabled").Default(false).
+			Comment("self-hosted mesh suspension, independent of device and endpoint authorization"),
 		field.Bool("disabled").
 			Default(false).
 			Comment("admin kill switch (MESH.8b): dropped from netmaps + refused on re-register"),

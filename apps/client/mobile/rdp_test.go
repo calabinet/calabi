@@ -146,3 +146,82 @@ func TestRDPPreparationUsesAuthenticatedMeshIdentity(t *testing.T) {
 		t.Fatal("VPN disconnect did not revoke RDP")
 	}
 }
+
+func TestRDPVerifyPausesWhilePeerRestarts(t *testing.T) {
+	useMemoryTUNs(t)
+	key, err := meshproto.ParseNodeKey(testNodeKey(2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pin := bytes.Repeat([]byte{0xab}, 32)
+	coord, address := startFakeCoord(t, &meshpb.NetMap{
+		Self: &meshpb.Peer{NodeId: 11, OverlayAddr: "100.64.0.7"},
+		Peers: []*meshpb.Peer{
+			{NodeId: 12, NodeKey: key.String(), OverlayAddr: "100.64.0.8", AllowedIps: []string{"100.64.0.8/32"}, Name: "workstation", Os: "windows", SameOwner: true, RdpCertificateSha256: pin},
+		},
+	})
+	c := newTestCore(t, &fakeBFF{enrollment: fmt.Sprintf(`{"enabled":true,"coord_addr":%q,"relay_addr":"127.0.0.1:1","org_id":7}`, address)}, &fakePlatform{})
+	c.cfg.RemoteDesktopP0 = true
+	c.api = c.routes()
+	post := func(path string, value map[string]any) (int, map[string]any) {
+		b, _ := json.Marshal(value)
+		return call(t, c, "POST", "/v1/remote/rdp/"+path, string(b))
+	}
+	signIn(t, c)
+	if err := c.Connect(); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "RDP identity", func() bool { _, err := c.resolveRDP(key.String()); return err == nil })
+	code, prepared := post("prepare", map[string]any{"device_key": key.String()})
+	if code != 200 {
+		t.Fatalf("prepare = %d", code)
+	}
+	token := prepared["token"].(string)
+	pinHex := prepared["certificate_sha256"].(string)
+	if code, _ := post("verify", map[string]any{"token": token, "certificate_sha256": pinHex}); code != 200 {
+		t.Fatalf("initial verify = %d", code)
+	}
+
+	// Simulate Windows desktop service stopping during reinstall: peer stays an authorized
+	// Windows member with the same overlay IP, while its live RDP pin temporarily clears.
+	coord.pushNetMap(&meshpb.NetMap{
+		Self: &meshpb.Peer{NodeId: 11, OverlayAddr: "100.64.0.7"},
+		Peers: []*meshpb.Peer{
+			{NodeId: 12, NodeKey: key.String(), OverlayAddr: "100.64.0.8", AllowedIps: []string{"100.64.0.8/32"}, Name: "workstation", Os: "windows", SameOwner: true},
+		},
+	})
+	waitFor(t, "peer pin cleared", func() bool {
+		_, err := c.resolveRDP(key.String())
+		return err != nil && err.Error() == "certificate_unavailable"
+	})
+	if code, body := post("verify", map[string]any{"token": token, "certificate_sha256": pinHex}); code != 503 || body["reason"] != "mesh_reconnecting" {
+		t.Fatalf("peer restart with empty pin must pause (503), got %d %v", code, body)
+	}
+	if code, _ := post("verify", map[string]any{"token": token, "certificate_sha256": strings.Repeat("0", 64)}); code != 403 {
+		t.Fatalf("wrong pin during peer restart must still be rejected: %d", code)
+	}
+
+	// Peer finishes restarting and reports the same RDP pin -> session recovers.
+	coord.pushNetMap(&meshpb.NetMap{
+		Self: &meshpb.Peer{NodeId: 11, OverlayAddr: "100.64.0.7"},
+		Peers: []*meshpb.Peer{
+			{NodeId: 12, NodeKey: key.String(), OverlayAddr: "100.64.0.8", AllowedIps: []string{"100.64.0.8/32"}, Name: "workstation", Os: "windows", SameOwner: true, RdpCertificateSha256: pin},
+		},
+	})
+	waitFor(t, "peer pin restored", func() bool { _, err := c.resolveRDP(key.String()); return err == nil })
+	if code, _ := post("verify", map[string]any{"token": token, "certificate_sha256": pinHex}); code != 200 {
+		t.Fatalf("verify after peer recovered = %d, want 200", code)
+	}
+
+	// Peer returns with a rotated/different pin -> must immediately revoke (403).
+	coord.pushNetMap(&meshpb.NetMap{
+		Self: &meshpb.Peer{NodeId: 11, OverlayAddr: "100.64.0.7"},
+		Peers: []*meshpb.Peer{
+			{NodeId: 12, NodeKey: key.String(), OverlayAddr: "100.64.0.8", AllowedIps: []string{"100.64.0.8/32"}, Name: "workstation", Os: "windows", SameOwner: true, RdpCertificateSha256: bytes.Repeat([]byte{0xcd}, 32)},
+		},
+	})
+	waitFor(t, "peer pin changed", func() bool { tkt, err := c.resolveRDP(key.String()); return err == nil && tkt.pin != pinHex })
+	if code, _ := post("verify", map[string]any{"token": token, "certificate_sha256": pinHex}); code != 403 {
+		t.Fatalf("different pin must revoke (403), got %d", code)
+	}
+}

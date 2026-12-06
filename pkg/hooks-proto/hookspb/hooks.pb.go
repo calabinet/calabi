@@ -55,11 +55,13 @@ const (
 
 // [mirrors calabi.v1.control_plane.ValidateTokenRequest]
 type ValidateTokenRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	AccessToken   string                 `protobuf:"bytes,1,opt,name=access_token,json=accessToken,proto3" json:"access_token,omitempty"`
-	CallerOrgId   int64                  `protobuf:"varint,2,opt,name=caller_org_id,json=callerOrgId,proto3" json:"caller_org_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	AccessToken     string                 `protobuf:"bytes,1,opt,name=access_token,json=accessToken,proto3" json:"access_token,omitempty"`
+	CallerOrgId     int64                  `protobuf:"varint,2,opt,name=caller_org_id,json=callerOrgId,proto3" json:"caller_org_id,omitempty"`
+	DevicePublicKey string                 `protobuf:"bytes,3,opt,name=device_public_key,json=devicePublicKey,proto3" json:"device_public_key,omitempty"`
+	EdgeAdmission   bool                   `protobuf:"varint,4,opt,name=edge_admission,json=edgeAdmission,proto3" json:"edge_admission,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *ValidateTokenRequest) Reset() {
@@ -106,6 +108,20 @@ func (x *ValidateTokenRequest) GetCallerOrgId() int64 {
 	return 0
 }
 
+func (x *ValidateTokenRequest) GetDevicePublicKey() string {
+	if x != nil {
+		return x.DevicePublicKey
+	}
+	return ""
+}
+
+func (x *ValidateTokenRequest) GetEdgeAdmission() bool {
+	if x != nil {
+		return x.EdgeAdmission
+	}
+	return false
+}
+
 // [mirrors calabi.v1.control_plane.ValidateTokenResponse]
 type ValidateTokenResponse struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
@@ -117,6 +133,7 @@ type ValidateTokenResponse struct {
 	Roles []string `protobuf:"bytes,5,rep,name=roles,proto3" json:"roles,omitempty"`
 	// Populated when valid=false.
 	Error         *ErrorDetail `protobuf:"bytes,6,opt,name=error,proto3" json:"error,omitempty"`
+	DeviceId      int64        `protobuf:"varint,7,opt,name=device_id,json=deviceId,proto3" json:"device_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -191,6 +208,13 @@ func (x *ValidateTokenResponse) GetError() *ErrorDetail {
 		return x.Error
 	}
 	return nil
+}
+
+func (x *ValidateTokenResponse) GetDeviceId() int64 {
+	if x != nil {
+		return x.DeviceId
+	}
+	return 0
 }
 
 // [mirrors calabi.v1.control_plane.ErrorDetail]
@@ -458,9 +482,16 @@ type CheckEnrollmentRequest struct {
 	// member of the org.
 	UserId int64 `protobuf:"varint,2,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
 	// An API key: still exists, not revoked, not expired, still the org's.
-	ApiKeyId      int64 `protobuf:"varint,3,opt,name=api_key_id,json=apiKeyId,proto3" json:"api_key_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	ApiKeyId int64 `protobuf:"varint,3,opt,name=api_key_id,json=apiKeyId,proto3" json:"api_key_id,omitempty"`
+	// Optional public key whose possession the trusted caller has verified.
+	// If present, the device must have an active binding in this principal's
+	// organization. Absence keeps the principal-only enrollment check.
+	DevicePublicKey string `protobuf:"bytes,4,opt,name=device_public_key,json=devicePublicKey,proto3" json:"device_public_key,omitempty"`
+	// Migration compatibility for installations without a key binding.
+	// A suspended binding is refused regardless of this flag.
+	AllowUnboundDevice bool `protobuf:"varint,5,opt,name=allow_unbound_device,json=allowUnboundDevice,proto3" json:"allow_unbound_device,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *CheckEnrollmentRequest) Reset() {
@@ -514,11 +545,27 @@ func (x *CheckEnrollmentRequest) GetApiKeyId() int64 {
 	return 0
 }
 
+func (x *CheckEnrollmentRequest) GetDevicePublicKey() string {
+	if x != nil {
+		return x.DevicePublicKey
+	}
+	return ""
+}
+
+func (x *CheckEnrollmentRequest) GetAllowUnboundDevice() bool {
+	if x != nil {
+		return x.AllowUnboundDevice
+	}
+	return false
+}
+
 type CheckEnrollmentResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Valid bool                   `protobuf:"varint,1,opt,name=valid,proto3" json:"valid,omitempty"`
 	// Why not, for the coordinator's log. Empty when valid.
-	Reason        string `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
+	Reason string `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
+	// Set only for a verified device_public_key with an active binding.
+	DeviceId      int64 `protobuf:"varint,3,opt,name=device_id,json=deviceId,proto3" json:"device_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -567,6 +614,185 @@ func (x *CheckEnrollmentResponse) GetReason() string {
 	return ""
 }
 
+func (x *CheckEnrollmentResponse) GetDeviceId() int64 {
+	if x != nil {
+		return x.DeviceId
+	}
+	return 0
+}
+
+type GetDeviceMeshPolicyRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AfterDeviceId int64                  `protobuf:"varint,1,opt,name=after_device_id,json=afterDeviceId,proto3" json:"after_device_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetDeviceMeshPolicyRequest) Reset() {
+	*x = GetDeviceMeshPolicyRequest{}
+	mi := &file_hookspb_hooks_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetDeviceMeshPolicyRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetDeviceMeshPolicyRequest) ProtoMessage() {}
+
+func (x *GetDeviceMeshPolicyRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_hookspb_hooks_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetDeviceMeshPolicyRequest.ProtoReflect.Descriptor instead.
+func (*GetDeviceMeshPolicyRequest) Descriptor() ([]byte, []int) {
+	return file_hookspb_hooks_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *GetDeviceMeshPolicyRequest) GetAfterDeviceId() int64 {
+	if x != nil {
+		return x.AfterDeviceId
+	}
+	return 0
+}
+
+type GetDeviceMeshPolicyResponse struct {
+	state               protoimpl.MessageState `protogen:"open.v1"`
+	ProofRequiredOrgIds []int64                `protobuf:"varint,1,rep,packed,name=proof_required_org_ids,json=proofRequiredOrgIds,proto3" json:"proof_required_org_ids,omitempty"`
+	Bindings            []*DeviceMeshBinding   `protobuf:"bytes,2,rep,name=bindings,proto3" json:"bindings,omitempty"`
+	NextDeviceId        int64                  `protobuf:"varint,3,opt,name=next_device_id,json=nextDeviceId,proto3" json:"next_device_id,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
+}
+
+func (x *GetDeviceMeshPolicyResponse) Reset() {
+	*x = GetDeviceMeshPolicyResponse{}
+	mi := &file_hookspb_hooks_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetDeviceMeshPolicyResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetDeviceMeshPolicyResponse) ProtoMessage() {}
+
+func (x *GetDeviceMeshPolicyResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_hookspb_hooks_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetDeviceMeshPolicyResponse.ProtoReflect.Descriptor instead.
+func (*GetDeviceMeshPolicyResponse) Descriptor() ([]byte, []int) {
+	return file_hookspb_hooks_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *GetDeviceMeshPolicyResponse) GetProofRequiredOrgIds() []int64 {
+	if x != nil {
+		return x.ProofRequiredOrgIds
+	}
+	return nil
+}
+
+func (x *GetDeviceMeshPolicyResponse) GetBindings() []*DeviceMeshBinding {
+	if x != nil {
+		return x.Bindings
+	}
+	return nil
+}
+
+func (x *GetDeviceMeshPolicyResponse) GetNextDeviceId() int64 {
+	if x != nil {
+		return x.NextDeviceId
+	}
+	return 0
+}
+
+type DeviceMeshBinding struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	OrgId         int64                  `protobuf:"varint,1,opt,name=org_id,json=orgId,proto3" json:"org_id,omitempty"`
+	UserId        int64                  `protobuf:"varint,2,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
+	PublicKey     string                 `protobuf:"bytes,3,opt,name=public_key,json=publicKey,proto3" json:"public_key,omitempty"`
+	Suspended     bool                   `protobuf:"varint,4,opt,name=suspended,proto3" json:"suspended,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeviceMeshBinding) Reset() {
+	*x = DeviceMeshBinding{}
+	mi := &file_hookspb_hooks_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeviceMeshBinding) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeviceMeshBinding) ProtoMessage() {}
+
+func (x *DeviceMeshBinding) ProtoReflect() protoreflect.Message {
+	mi := &file_hookspb_hooks_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeviceMeshBinding.ProtoReflect.Descriptor instead.
+func (*DeviceMeshBinding) Descriptor() ([]byte, []int) {
+	return file_hookspb_hooks_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *DeviceMeshBinding) GetOrgId() int64 {
+	if x != nil {
+		return x.OrgId
+	}
+	return 0
+}
+
+func (x *DeviceMeshBinding) GetUserId() int64 {
+	if x != nil {
+		return x.UserId
+	}
+	return 0
+}
+
+func (x *DeviceMeshBinding) GetPublicKey() string {
+	if x != nil {
+		return x.PublicKey
+	}
+	return ""
+}
+
+func (x *DeviceMeshBinding) GetSuspended() bool {
+	if x != nil {
+		return x.Suspended
+	}
+	return false
+}
+
 // [mirrors calabi.v1.control_plane.CheckAdmitRequest]
 type CheckAdmitRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -586,7 +812,7 @@ type CheckAdmitRequest struct {
 
 func (x *CheckAdmitRequest) Reset() {
 	*x = CheckAdmitRequest{}
-	mi := &file_hookspb_hooks_proto_msgTypes[8]
+	mi := &file_hookspb_hooks_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -598,7 +824,7 @@ func (x *CheckAdmitRequest) String() string {
 func (*CheckAdmitRequest) ProtoMessage() {}
 
 func (x *CheckAdmitRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hookspb_hooks_proto_msgTypes[8]
+	mi := &file_hookspb_hooks_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -611,7 +837,7 @@ func (x *CheckAdmitRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckAdmitRequest.ProtoReflect.Descriptor instead.
 func (*CheckAdmitRequest) Descriptor() ([]byte, []int) {
-	return file_hookspb_hooks_proto_rawDescGZIP(), []int{8}
+	return file_hookspb_hooks_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *CheckAdmitRequest) GetOrgId() int64 {
@@ -672,7 +898,7 @@ type CheckAdmitResponse struct {
 
 func (x *CheckAdmitResponse) Reset() {
 	*x = CheckAdmitResponse{}
-	mi := &file_hookspb_hooks_proto_msgTypes[9]
+	mi := &file_hookspb_hooks_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -684,7 +910,7 @@ func (x *CheckAdmitResponse) String() string {
 func (*CheckAdmitResponse) ProtoMessage() {}
 
 func (x *CheckAdmitResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hookspb_hooks_proto_msgTypes[9]
+	mi := &file_hookspb_hooks_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -697,7 +923,7 @@ func (x *CheckAdmitResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckAdmitResponse.ProtoReflect.Descriptor instead.
 func (*CheckAdmitResponse) Descriptor() ([]byte, []int) {
-	return file_hookspb_hooks_proto_rawDescGZIP(), []int{9}
+	return file_hookspb_hooks_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *CheckAdmitResponse) GetAllowed() bool {
@@ -744,7 +970,7 @@ type ListDeniedOrgsRequest struct {
 
 func (x *ListDeniedOrgsRequest) Reset() {
 	*x = ListDeniedOrgsRequest{}
-	mi := &file_hookspb_hooks_proto_msgTypes[10]
+	mi := &file_hookspb_hooks_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -756,7 +982,7 @@ func (x *ListDeniedOrgsRequest) String() string {
 func (*ListDeniedOrgsRequest) ProtoMessage() {}
 
 func (x *ListDeniedOrgsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hookspb_hooks_proto_msgTypes[10]
+	mi := &file_hookspb_hooks_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -769,7 +995,7 @@ func (x *ListDeniedOrgsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListDeniedOrgsRequest.ProtoReflect.Descriptor instead.
 func (*ListDeniedOrgsRequest) Descriptor() ([]byte, []int) {
-	return file_hookspb_hooks_proto_rawDescGZIP(), []int{10}
+	return file_hookspb_hooks_proto_rawDescGZIP(), []int{13}
 }
 
 // [mirrors calabi.v1.control_plane.ListDeniedOrgsResponse]
@@ -782,7 +1008,7 @@ type ListDeniedOrgsResponse struct {
 
 func (x *ListDeniedOrgsResponse) Reset() {
 	*x = ListDeniedOrgsResponse{}
-	mi := &file_hookspb_hooks_proto_msgTypes[11]
+	mi := &file_hookspb_hooks_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -794,7 +1020,7 @@ func (x *ListDeniedOrgsResponse) String() string {
 func (*ListDeniedOrgsResponse) ProtoMessage() {}
 
 func (x *ListDeniedOrgsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hookspb_hooks_proto_msgTypes[11]
+	mi := &file_hookspb_hooks_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -807,7 +1033,7 @@ func (x *ListDeniedOrgsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListDeniedOrgsResponse.ProtoReflect.Descriptor instead.
 func (*ListDeniedOrgsResponse) Descriptor() ([]byte, []int) {
-	return file_hookspb_hooks_proto_rawDescGZIP(), []int{11}
+	return file_hookspb_hooks_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ListDeniedOrgsResponse) GetOrgIds() []int64 {
@@ -830,7 +1056,7 @@ type ReportRelayUsageRequest struct {
 
 func (x *ReportRelayUsageRequest) Reset() {
 	*x = ReportRelayUsageRequest{}
-	mi := &file_hookspb_hooks_proto_msgTypes[12]
+	mi := &file_hookspb_hooks_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -842,7 +1068,7 @@ func (x *ReportRelayUsageRequest) String() string {
 func (*ReportRelayUsageRequest) ProtoMessage() {}
 
 func (x *ReportRelayUsageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hookspb_hooks_proto_msgTypes[12]
+	mi := &file_hookspb_hooks_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -855,7 +1081,7 @@ func (x *ReportRelayUsageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportRelayUsageRequest.ProtoReflect.Descriptor instead.
 func (*ReportRelayUsageRequest) Descriptor() ([]byte, []int) {
-	return file_hookspb_hooks_proto_rawDescGZIP(), []int{12}
+	return file_hookspb_hooks_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ReportRelayUsageRequest) GetSamples() []*RelayUsageSample {
@@ -886,7 +1112,7 @@ type RelayUsageSample struct {
 
 func (x *RelayUsageSample) Reset() {
 	*x = RelayUsageSample{}
-	mi := &file_hookspb_hooks_proto_msgTypes[13]
+	mi := &file_hookspb_hooks_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -898,7 +1124,7 @@ func (x *RelayUsageSample) String() string {
 func (*RelayUsageSample) ProtoMessage() {}
 
 func (x *RelayUsageSample) ProtoReflect() protoreflect.Message {
-	mi := &file_hookspb_hooks_proto_msgTypes[13]
+	mi := &file_hookspb_hooks_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -911,7 +1137,7 @@ func (x *RelayUsageSample) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RelayUsageSample.ProtoReflect.Descriptor instead.
 func (*RelayUsageSample) Descriptor() ([]byte, []int) {
-	return file_hookspb_hooks_proto_rawDescGZIP(), []int{13}
+	return file_hookspb_hooks_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *RelayUsageSample) GetOrgId() int64 {
@@ -960,7 +1186,7 @@ type ReportRelayUsageResponse struct {
 
 func (x *ReportRelayUsageResponse) Reset() {
 	*x = ReportRelayUsageResponse{}
-	mi := &file_hookspb_hooks_proto_msgTypes[14]
+	mi := &file_hookspb_hooks_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -972,7 +1198,7 @@ func (x *ReportRelayUsageResponse) String() string {
 func (*ReportRelayUsageResponse) ProtoMessage() {}
 
 func (x *ReportRelayUsageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hookspb_hooks_proto_msgTypes[14]
+	mi := &file_hookspb_hooks_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -985,17 +1211,19 @@ func (x *ReportRelayUsageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportRelayUsageResponse.ProtoReflect.Descriptor instead.
 func (*ReportRelayUsageResponse) Descriptor() ([]byte, []int) {
-	return file_hookspb_hooks_proto_rawDescGZIP(), []int{14}
+	return file_hookspb_hooks_proto_rawDescGZIP(), []int{17}
 }
 
 var File_hookspb_hooks_proto protoreflect.FileDescriptor
 
 const file_hookspb_hooks_proto_rawDesc = "" +
 	"\n" +
-	"\x13hookspb/hooks.proto\x12\x0fcalabi.v1.hooks\x1a\x1fgoogle/protobuf/timestamp.proto\"]\n" +
+	"\x13hookspb/hooks.proto\x12\x0fcalabi.v1.hooks\x1a\x1fgoogle/protobuf/timestamp.proto\"\xb0\x01\n" +
 	"\x14ValidateTokenRequest\x12!\n" +
 	"\faccess_token\x18\x01 \x01(\tR\vaccessToken\x12\"\n" +
-	"\rcaller_org_id\x18\x02 \x01(\x03R\vcallerOrgId\"\xea\x01\n" +
+	"\rcaller_org_id\x18\x02 \x01(\x03R\vcallerOrgId\x12*\n" +
+	"\x11device_public_key\x18\x03 \x01(\tR\x0fdevicePublicKey\x12%\n" +
+	"\x0eedge_admission\x18\x04 \x01(\bR\redgeAdmission\"\x87\x02\n" +
 	"\x15ValidateTokenResponse\x12\x14\n" +
 	"\x05valid\x18\x01 \x01(\bR\x05valid\x12\x17\n" +
 	"\auser_id\x18\x02 \x01(\x03R\x06userId\x12\x1d\n" +
@@ -1004,7 +1232,8 @@ const file_hookspb_hooks_proto_rawDesc = "" +
 	"\n" +
 	"expires_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x12\x14\n" +
 	"\x05roles\x18\x05 \x03(\tR\x05roles\x122\n" +
-	"\x05error\x18\x06 \x01(\v2\x1c.calabi.v1.hooks.ErrorDetailR\x05error\"z\n" +
+	"\x05error\x18\x06 \x01(\v2\x1c.calabi.v1.hooks.ErrorDetailR\x05error\x12\x1b\n" +
+	"\tdevice_id\x18\a \x01(\x03R\bdeviceId\"z\n" +
 	"\vErrorDetail\x12\x12\n" +
 	"\x04code\x18\x01 \x01(\rR\x04code\x12\x19\n" +
 	"\bi18n_key\x18\x02 \x01(\tR\ai18nKey\x12\x1d\n" +
@@ -1022,15 +1251,30 @@ const file_hookspb_hooks_proto_rawDesc = "" +
 	"\x04host\x18\x02 \x01(\tR\x04host\x12\x1b\n" +
 	"\tderp_port\x18\x03 \x01(\x05R\bderpPort\x12\x1b\n" +
 	"\tstun_port\x18\x04 \x01(\x05R\bstunPort\x12\x10\n" +
-	"\x03tls\x18\x05 \x01(\bR\x03tls\"f\n" +
+	"\x03tls\x18\x05 \x01(\bR\x03tls\"\xc4\x01\n" +
 	"\x16CheckEnrollmentRequest\x12\x15\n" +
 	"\x06org_id\x18\x01 \x01(\x03R\x05orgId\x12\x17\n" +
 	"\auser_id\x18\x02 \x01(\x03R\x06userId\x12\x1c\n" +
 	"\n" +
-	"api_key_id\x18\x03 \x01(\x03R\bapiKeyId\"G\n" +
+	"api_key_id\x18\x03 \x01(\x03R\bapiKeyId\x12*\n" +
+	"\x11device_public_key\x18\x04 \x01(\tR\x0fdevicePublicKey\x120\n" +
+	"\x14allow_unbound_device\x18\x05 \x01(\bR\x12allowUnboundDevice\"d\n" +
 	"\x17CheckEnrollmentResponse\x12\x14\n" +
 	"\x05valid\x18\x01 \x01(\bR\x05valid\x12\x16\n" +
-	"\x06reason\x18\x02 \x01(\tR\x06reason\"\xae\x01\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\x12\x1b\n" +
+	"\tdevice_id\x18\x03 \x01(\x03R\bdeviceId\"D\n" +
+	"\x1aGetDeviceMeshPolicyRequest\x12&\n" +
+	"\x0fafter_device_id\x18\x01 \x01(\x03R\rafterDeviceId\"\xb8\x01\n" +
+	"\x1bGetDeviceMeshPolicyResponse\x123\n" +
+	"\x16proof_required_org_ids\x18\x01 \x03(\x03R\x13proofRequiredOrgIds\x12>\n" +
+	"\bbindings\x18\x02 \x03(\v2\".calabi.v1.hooks.DeviceMeshBindingR\bbindings\x12$\n" +
+	"\x0enext_device_id\x18\x03 \x01(\x03R\fnextDeviceId\"\x80\x01\n" +
+	"\x11DeviceMeshBinding\x12\x15\n" +
+	"\x06org_id\x18\x01 \x01(\x03R\x05orgId\x12\x17\n" +
+	"\auser_id\x18\x02 \x01(\x03R\x06userId\x12\x1d\n" +
+	"\n" +
+	"public_key\x18\x03 \x01(\tR\tpublicKey\x12\x1c\n" +
+	"\tsuspended\x18\x04 \x01(\bR\tsuspended\"\xae\x01\n" +
 	"\x11CheckAdmitRequest\x12\x15\n" +
 	"\x06org_id\x18\x01 \x01(\x03R\x05orgId\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x14\n" +
@@ -1056,11 +1300,12 @@ const file_hookspb_hooks_proto_rawDesc = "" +
 	"\x02ts\x18\x03 \x01(\x03R\x02ts\x12\x19\n" +
 	"\bbytes_in\x18\x04 \x01(\x03R\abytesIn\x12\x1b\n" +
 	"\tbytes_out\x18\x05 \x01(\x03R\bbytesOut\"\x1a\n" +
-	"\x18ReportRelayUsageResponse2\xc4\x02\n" +
+	"\x18ReportRelayUsageResponse2\xb6\x03\n" +
 	"\rIdentityHooks\x12^\n" +
 	"\rValidateToken\x12%.calabi.v1.hooks.ValidateTokenRequest\x1a&.calabi.v1.hooks.ValidateTokenResponse\x12m\n" +
 	"\x12ListRelayEndpoints\x12*.calabi.v1.hooks.ListRelayEndpointsRequest\x1a+.calabi.v1.hooks.ListRelayEndpointsResponse\x12d\n" +
-	"\x0fCheckEnrollment\x12'.calabi.v1.hooks.CheckEnrollmentRequest\x1a(.calabi.v1.hooks.CheckEnrollmentResponse2c\n" +
+	"\x0fCheckEnrollment\x12'.calabi.v1.hooks.CheckEnrollmentRequest\x1a(.calabi.v1.hooks.CheckEnrollmentResponse\x12p\n" +
+	"\x13GetDeviceMeshPolicy\x12+.calabi.v1.hooks.GetDeviceMeshPolicyRequest\x1a,.calabi.v1.hooks.GetDeviceMeshPolicyResponse2c\n" +
 	"\n" +
 	"QuotaHooks\x12U\n" +
 	"\n" +
@@ -1081,47 +1326,53 @@ func file_hookspb_hooks_proto_rawDescGZIP() []byte {
 	return file_hookspb_hooks_proto_rawDescData
 }
 
-var file_hookspb_hooks_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
+var file_hookspb_hooks_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
 var file_hookspb_hooks_proto_goTypes = []any{
-	(*ValidateTokenRequest)(nil),       // 0: calabi.v1.hooks.ValidateTokenRequest
-	(*ValidateTokenResponse)(nil),      // 1: calabi.v1.hooks.ValidateTokenResponse
-	(*ErrorDetail)(nil),                // 2: calabi.v1.hooks.ErrorDetail
-	(*ListRelayEndpointsRequest)(nil),  // 3: calabi.v1.hooks.ListRelayEndpointsRequest
-	(*ListRelayEndpointsResponse)(nil), // 4: calabi.v1.hooks.ListRelayEndpointsResponse
-	(*RelayEndpoint)(nil),              // 5: calabi.v1.hooks.RelayEndpoint
-	(*CheckEnrollmentRequest)(nil),     // 6: calabi.v1.hooks.CheckEnrollmentRequest
-	(*CheckEnrollmentResponse)(nil),    // 7: calabi.v1.hooks.CheckEnrollmentResponse
-	(*CheckAdmitRequest)(nil),          // 8: calabi.v1.hooks.CheckAdmitRequest
-	(*CheckAdmitResponse)(nil),         // 9: calabi.v1.hooks.CheckAdmitResponse
-	(*ListDeniedOrgsRequest)(nil),      // 10: calabi.v1.hooks.ListDeniedOrgsRequest
-	(*ListDeniedOrgsResponse)(nil),     // 11: calabi.v1.hooks.ListDeniedOrgsResponse
-	(*ReportRelayUsageRequest)(nil),    // 12: calabi.v1.hooks.ReportRelayUsageRequest
-	(*RelayUsageSample)(nil),           // 13: calabi.v1.hooks.RelayUsageSample
-	(*ReportRelayUsageResponse)(nil),   // 14: calabi.v1.hooks.ReportRelayUsageResponse
-	(*timestamppb.Timestamp)(nil),      // 15: google.protobuf.Timestamp
+	(*ValidateTokenRequest)(nil),        // 0: calabi.v1.hooks.ValidateTokenRequest
+	(*ValidateTokenResponse)(nil),       // 1: calabi.v1.hooks.ValidateTokenResponse
+	(*ErrorDetail)(nil),                 // 2: calabi.v1.hooks.ErrorDetail
+	(*ListRelayEndpointsRequest)(nil),   // 3: calabi.v1.hooks.ListRelayEndpointsRequest
+	(*ListRelayEndpointsResponse)(nil),  // 4: calabi.v1.hooks.ListRelayEndpointsResponse
+	(*RelayEndpoint)(nil),               // 5: calabi.v1.hooks.RelayEndpoint
+	(*CheckEnrollmentRequest)(nil),      // 6: calabi.v1.hooks.CheckEnrollmentRequest
+	(*CheckEnrollmentResponse)(nil),     // 7: calabi.v1.hooks.CheckEnrollmentResponse
+	(*GetDeviceMeshPolicyRequest)(nil),  // 8: calabi.v1.hooks.GetDeviceMeshPolicyRequest
+	(*GetDeviceMeshPolicyResponse)(nil), // 9: calabi.v1.hooks.GetDeviceMeshPolicyResponse
+	(*DeviceMeshBinding)(nil),           // 10: calabi.v1.hooks.DeviceMeshBinding
+	(*CheckAdmitRequest)(nil),           // 11: calabi.v1.hooks.CheckAdmitRequest
+	(*CheckAdmitResponse)(nil),          // 12: calabi.v1.hooks.CheckAdmitResponse
+	(*ListDeniedOrgsRequest)(nil),       // 13: calabi.v1.hooks.ListDeniedOrgsRequest
+	(*ListDeniedOrgsResponse)(nil),      // 14: calabi.v1.hooks.ListDeniedOrgsResponse
+	(*ReportRelayUsageRequest)(nil),     // 15: calabi.v1.hooks.ReportRelayUsageRequest
+	(*RelayUsageSample)(nil),            // 16: calabi.v1.hooks.RelayUsageSample
+	(*ReportRelayUsageResponse)(nil),    // 17: calabi.v1.hooks.ReportRelayUsageResponse
+	(*timestamppb.Timestamp)(nil),       // 18: google.protobuf.Timestamp
 }
 var file_hookspb_hooks_proto_depIdxs = []int32{
-	15, // 0: calabi.v1.hooks.ValidateTokenResponse.expires_at:type_name -> google.protobuf.Timestamp
+	18, // 0: calabi.v1.hooks.ValidateTokenResponse.expires_at:type_name -> google.protobuf.Timestamp
 	2,  // 1: calabi.v1.hooks.ValidateTokenResponse.error:type_name -> calabi.v1.hooks.ErrorDetail
 	5,  // 2: calabi.v1.hooks.ListRelayEndpointsResponse.items:type_name -> calabi.v1.hooks.RelayEndpoint
-	13, // 3: calabi.v1.hooks.ReportRelayUsageRequest.samples:type_name -> calabi.v1.hooks.RelayUsageSample
-	0,  // 4: calabi.v1.hooks.IdentityHooks.ValidateToken:input_type -> calabi.v1.hooks.ValidateTokenRequest
-	3,  // 5: calabi.v1.hooks.IdentityHooks.ListRelayEndpoints:input_type -> calabi.v1.hooks.ListRelayEndpointsRequest
-	6,  // 6: calabi.v1.hooks.IdentityHooks.CheckEnrollment:input_type -> calabi.v1.hooks.CheckEnrollmentRequest
-	8,  // 7: calabi.v1.hooks.QuotaHooks.CheckAdmit:input_type -> calabi.v1.hooks.CheckAdmitRequest
-	10, // 8: calabi.v1.hooks.BillingHooks.ListDeniedOrgs:input_type -> calabi.v1.hooks.ListDeniedOrgsRequest
-	12, // 9: calabi.v1.hooks.BillingHooks.ReportRelayUsage:input_type -> calabi.v1.hooks.ReportRelayUsageRequest
-	1,  // 10: calabi.v1.hooks.IdentityHooks.ValidateToken:output_type -> calabi.v1.hooks.ValidateTokenResponse
-	4,  // 11: calabi.v1.hooks.IdentityHooks.ListRelayEndpoints:output_type -> calabi.v1.hooks.ListRelayEndpointsResponse
-	7,  // 12: calabi.v1.hooks.IdentityHooks.CheckEnrollment:output_type -> calabi.v1.hooks.CheckEnrollmentResponse
-	9,  // 13: calabi.v1.hooks.QuotaHooks.CheckAdmit:output_type -> calabi.v1.hooks.CheckAdmitResponse
-	11, // 14: calabi.v1.hooks.BillingHooks.ListDeniedOrgs:output_type -> calabi.v1.hooks.ListDeniedOrgsResponse
-	14, // 15: calabi.v1.hooks.BillingHooks.ReportRelayUsage:output_type -> calabi.v1.hooks.ReportRelayUsageResponse
-	10, // [10:16] is the sub-list for method output_type
-	4,  // [4:10] is the sub-list for method input_type
-	4,  // [4:4] is the sub-list for extension type_name
-	4,  // [4:4] is the sub-list for extension extendee
-	0,  // [0:4] is the sub-list for field type_name
+	10, // 3: calabi.v1.hooks.GetDeviceMeshPolicyResponse.bindings:type_name -> calabi.v1.hooks.DeviceMeshBinding
+	16, // 4: calabi.v1.hooks.ReportRelayUsageRequest.samples:type_name -> calabi.v1.hooks.RelayUsageSample
+	0,  // 5: calabi.v1.hooks.IdentityHooks.ValidateToken:input_type -> calabi.v1.hooks.ValidateTokenRequest
+	3,  // 6: calabi.v1.hooks.IdentityHooks.ListRelayEndpoints:input_type -> calabi.v1.hooks.ListRelayEndpointsRequest
+	6,  // 7: calabi.v1.hooks.IdentityHooks.CheckEnrollment:input_type -> calabi.v1.hooks.CheckEnrollmentRequest
+	8,  // 8: calabi.v1.hooks.IdentityHooks.GetDeviceMeshPolicy:input_type -> calabi.v1.hooks.GetDeviceMeshPolicyRequest
+	11, // 9: calabi.v1.hooks.QuotaHooks.CheckAdmit:input_type -> calabi.v1.hooks.CheckAdmitRequest
+	13, // 10: calabi.v1.hooks.BillingHooks.ListDeniedOrgs:input_type -> calabi.v1.hooks.ListDeniedOrgsRequest
+	15, // 11: calabi.v1.hooks.BillingHooks.ReportRelayUsage:input_type -> calabi.v1.hooks.ReportRelayUsageRequest
+	1,  // 12: calabi.v1.hooks.IdentityHooks.ValidateToken:output_type -> calabi.v1.hooks.ValidateTokenResponse
+	4,  // 13: calabi.v1.hooks.IdentityHooks.ListRelayEndpoints:output_type -> calabi.v1.hooks.ListRelayEndpointsResponse
+	7,  // 14: calabi.v1.hooks.IdentityHooks.CheckEnrollment:output_type -> calabi.v1.hooks.CheckEnrollmentResponse
+	9,  // 15: calabi.v1.hooks.IdentityHooks.GetDeviceMeshPolicy:output_type -> calabi.v1.hooks.GetDeviceMeshPolicyResponse
+	12, // 16: calabi.v1.hooks.QuotaHooks.CheckAdmit:output_type -> calabi.v1.hooks.CheckAdmitResponse
+	14, // 17: calabi.v1.hooks.BillingHooks.ListDeniedOrgs:output_type -> calabi.v1.hooks.ListDeniedOrgsResponse
+	17, // 18: calabi.v1.hooks.BillingHooks.ReportRelayUsage:output_type -> calabi.v1.hooks.ReportRelayUsageResponse
+	12, // [12:19] is the sub-list for method output_type
+	5,  // [5:12] is the sub-list for method input_type
+	5,  // [5:5] is the sub-list for extension type_name
+	5,  // [5:5] is the sub-list for extension extendee
+	0,  // [0:5] is the sub-list for field type_name
 }
 
 func init() { file_hookspb_hooks_proto_init() }
@@ -1135,7 +1386,7 @@ func file_hookspb_hooks_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_hookspb_hooks_proto_rawDesc), len(file_hookspb_hooks_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   15,
+			NumMessages:   18,
 			NumExtensions: 0,
 			NumServices:   3,
 		},

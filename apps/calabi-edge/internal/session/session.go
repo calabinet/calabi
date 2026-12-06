@@ -140,6 +140,8 @@ type Session struct {
 	// for live-presence reporting to identity-svc; not a
 	// security boundary — the bearer token in AUTH is authoritative.
 	DeviceID int64
+	// DeviceVerified records a completed platform device proof at handshake.
+	DeviceVerified bool
 
 	// ConnEpoch is this connection's monotonic epoch: the edge's
 	// wall-clock unix-millis captured at session birth (New). Reported

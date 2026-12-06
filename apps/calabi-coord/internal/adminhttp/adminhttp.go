@@ -45,6 +45,15 @@ func New(coord *core.Coordinator, notif Notifier, logger *slog.Logger) http.Hand
 	})
 	mux.HandleFunc("GET /admin/meshnets/{id}/nodes", h.listNodes)
 	mux.HandleFunc("GET /admin/meshnets/{id}/usage", h.seatUsage)
+	// Self-hosted endpoints (reverse tunnels reported by devices), configured
+	// edge access points, endpoint settings/controls, and traffic summary for Calabi Manager.
+	mux.HandleFunc("GET /admin/meshnets/{id}/tunnels", h.listTunnels)
+	mux.HandleFunc("PUT /admin/meshnets/{id}/tunnels/settings", h.putEndpointSettings)
+	mux.HandleFunc("POST /admin/meshnets/{id}/tunnels/nodes/{nodeID}/enable", h.setNodeEndpointsEnabled(true))
+	mux.HandleFunc("POST /admin/meshnets/{id}/tunnels/nodes/{nodeID}/disable", h.setNodeEndpointsEnabled(false))
+	mux.HandleFunc("POST /admin/meshnets/{id}/tunnels/delete", h.deleteTunnel)
+	mux.HandleFunc("POST /admin/meshnets/{id}/tunnels/purge-offline", h.purgeOfflineTunnels)
+	mux.HandleFunc("GET /admin/meshnets/{id}/traffic", h.getTrafficUsage)
 	// Data-plane audit trail (who exchanged traffic with whom, by the hour).
 	// NotImplemented when this deployment keeps none.
 	mux.HandleFunc("GET /admin/meshnets/{id}/connections", h.listConnections)
@@ -55,8 +64,17 @@ func New(coord *core.Coordinator, notif Notifier, logger *slog.Logger) http.Hand
 	mux.HandleFunc("PUT /admin/meshnets/{id}/settings", h.putSettings)
 	mux.HandleFunc("POST /admin/meshnets/{id}/nodes/{nodeID}/approve", h.setApproved(true))
 	mux.HandleFunc("POST /admin/meshnets/{id}/nodes/{nodeID}/unapprove", h.setApproved(false))
+	mux.HandleFunc("POST /admin/meshnets/{id}/nodes/{nodeID}/disable", h.setMeshnetNodeDisabled(true, false))
+	mux.HandleFunc("POST /admin/meshnets/{id}/nodes/{nodeID}/enable", h.setMeshnetNodeDisabled(false, false))
+	mux.HandleFunc("POST /admin/meshnets/{id}/nodes/{nodeID}/mesh/disable", h.setMeshnetNodeDisabled(true, true))
+	mux.HandleFunc("POST /admin/meshnets/{id}/nodes/{nodeID}/mesh/enable", h.setMeshnetNodeDisabled(false, true))
 	mux.HandleFunc("DELETE /admin/meshnets/{id}/nodes/{nodeID}", h.deleteNode)
 	mux.HandleFunc("POST /admin/meshnets/{id}/nodes/{nodeID}/routes", h.approveRoutes)
+	mux.HandleFunc("POST /admin/meshnets/{id}/nodes/{nodeID}/routes/approve", h.setRouteApproval(true))
+	mux.HandleFunc("POST /admin/meshnets/{id}/nodes/{nodeID}/routes/revoke", h.setRouteApproval(false))
+	mux.HandleFunc("POST /admin/meshnets/{id}/nodes/{nodeID}/aliases/approve", h.setAliasHostApproval(true))
+	mux.HandleFunc("POST /admin/meshnets/{id}/nodes/{nodeID}/aliases/revoke", h.setAliasHostApproval(false))
+	mux.HandleFunc("POST /admin/meshnets/{id}/nodes/{nodeID}/name", h.renameMeshnetNode)
 	mux.HandleFunc("POST /admin/nodes/{id}/name", h.renameNode)
 	mux.HandleFunc("POST /admin/meshnets/{id}/nodes/{nodeID}/tags", h.setTags)
 	mux.HandleFunc("POST /admin/nodes/{id}/disable", h.setDisabled(true))
@@ -142,6 +160,7 @@ type nodeView struct {
 	// Together they let the console show "which machine is this, really".
 	HostName   string `json:"host_name"`
 	NamePinned bool   `json:"name_pinned"`
+	AccessMode string `json:"access_mode,omitempty"`
 	// TagsPinned: an admin set the tags, so the daemon no longer overwrites them.
 	TagsPinned bool `json:"tags_pinned"`
 	// OwnerUserID is the human whose key enrolled the node (0 = unattributed).
@@ -149,7 +168,11 @@ type nodeView struct {
 	// OS is the platform the daemon reported ("windows"/"linux"/"darwin").
 	// Self-reported and display-only; empty for nodes enrolled before it was
 	// collected.
-	OS string `json:"os,omitempty"`
+	OS                       string `json:"os,omitempty"`
+	ClientType               string `json:"client_type,omitempty"`
+	AppVersion               string `json:"app_version,omitempty"`
+	CoreVersion              string `json:"core_version,omitempty"`
+	EndpointRecentlyReported bool   `json:"endpoint_recently_reported,omitempty"`
 	// BlockIncoming is the machine's own "refuse all inbound connections" switch
 	// as it last reported. Absent = the daemon never said (too old), which the
 	// console must render as nothing rather than as "accepts connections".
@@ -164,10 +187,11 @@ type nodeView struct {
 	Services []serviceView `json:"services"`
 	// Online is the node's LIVE connection state (holds a control stream), from
 	// core.Presence — distinct from Disabled (the admin kill switch) and LastSeen.
-	Online   bool     `json:"online"`
-	Disabled bool     `json:"disabled"`
-	Tags     []string `json:"tags"`
-	DERPHome string   `json:"derp_home"`
+	Online       bool     `json:"online"`
+	Disabled     bool     `json:"disabled"`
+	MeshDisabled bool     `json:"mesh_disabled,omitempty"`
+	Tags         []string `json:"tags"`
+	DERPHome     string   `json:"derp_home"`
 	// AdvertisedRoutes is what the node CLAIMS; ApprovedRoutes is what an admin
 	// allowed (and therefore what the mesh actually routes here). RoutesReviewed
 	// false means nobody has managed them yet, and claims are being honoured.
@@ -248,10 +272,25 @@ func (h *handler) listNodes(w http.ResponseWriter, r *http.Request) {
 			byNode[s.NodeID] = append(byNode[s.NodeID], v)
 		}
 	}
+	recentEndpoint := map[int64]bool{}
+	if r.URL.Query().Get("endpoint_activity") == "1" && h.coord.Tunnels != nil {
+		tunnels, err := h.coord.Tunnels.ListTunnels(r.Context(), core.MeshnetID(id))
+		if err != nil {
+			h.logger.Warn("list endpoint activity failed", "meshnet", id, "err", err)
+		} else {
+			cutoff := time.Now().Add(-core.TunnelReportFresh)
+			for _, tunnel := range tunnels {
+				if tunnel.ReportedAt.After(cutoff) {
+					recentEndpoint[tunnel.NodeID] = true
+				}
+			}
+		}
+	}
 	out := make([]nodeView, 0, len(nodes))
 	for _, n := range nodes {
 		v := toView(n, online[n.ID])
 		v.Services = byNode[n.ID]
+		v.EndpointRecentlyReported = recentEndpoint[n.ID]
 		out = append(out, v)
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -818,6 +857,145 @@ func (h *handler) approveRoutes(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, toView(node, h.coord.Presence.IsOnline(node.ID)))
 }
 
+// setRouteApproval atomically approves or revokes a single route on a node so
+// concurrent single-route actions do not overwrite each other's decisions.
+func (h *handler) setRouteApproval(approve bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		meshnet, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err != nil {
+			http.Error(w, "bad meshnet id", http.StatusBadRequest)
+			return
+		}
+		nodeID, err := strconv.ParseInt(r.PathValue("nodeID"), 10, 64)
+		if err != nil {
+			http.Error(w, "bad node id", http.StatusBadRequest)
+			return
+		}
+		var body struct {
+			Route string `json:"route"`
+		}
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4*1024))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&body); err != nil {
+			http.Error(w, "parse body: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+		pfx, err := netip.ParsePrefix(strings.TrimSpace(body.Route))
+		if err != nil {
+			http.Error(w, "route "+body.Route+": "+err.Error(), http.StatusBadRequest)
+			return
+		}
+		node, err := h.coord.SetRouteApproval(r.Context(), core.MeshnetID(meshnet), nodeID, pfx, approve)
+		h.notif.Bump(core.MeshnetID(meshnet))
+		switch {
+		case errors.Is(err, core.ErrNodeNotFound):
+			http.Error(w, "node not found in this meshnet", http.StatusNotFound)
+			return
+		case errors.Is(err, core.ErrRouteNotAdvertised):
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		case err != nil:
+			http.Error(w, "set route approval: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, http.StatusOK, toView(node, h.coord.Presence.IsOnline(node.ID)))
+	}
+}
+
+// setAliasHostApproval atomically approves or revokes a single requested host
+// alias (/32) on a node in the pinned meshnet.
+func (h *handler) setAliasHostApproval(approve bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		meshnet, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err != nil {
+			http.Error(w, "bad meshnet id", http.StatusBadRequest)
+			return
+		}
+		nodeID, err := strconv.ParseInt(r.PathValue("nodeID"), 10, 64)
+		if err != nil {
+			http.Error(w, "bad node id", http.StatusBadRequest)
+			return
+		}
+		var body struct {
+			Host string `json:"host"`
+		}
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4*1024))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&body); err != nil {
+			http.Error(w, "parse body: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+		raw := strings.TrimSpace(body.Host)
+		var pfx netip.Prefix
+		if strings.Contains(raw, "/") {
+			pfx, err = netip.ParsePrefix(raw)
+		} else {
+			var addr netip.Addr
+			addr, err = netip.ParseAddr(raw)
+			if err == nil && addr.Is4() {
+				pfx = netip.PrefixFrom(addr, 32)
+			} else if err == nil {
+				err = errors.New("host alias target must be IPv4")
+			}
+		}
+		if err != nil || !pfx.IsValid() || !pfx.Addr().Is4() || pfx.Bits() != 32 {
+			http.Error(w, "host "+body.Host+": must be an IPv4 host or /32 prefix", http.StatusBadRequest)
+			return
+		}
+		node, err := h.coord.SetAliasHostApproval(r.Context(), core.MeshnetID(meshnet), nodeID, pfx, approve)
+		h.notif.Bump(core.MeshnetID(meshnet))
+		switch {
+		case errors.Is(err, core.ErrNodeNotFound):
+			http.Error(w, "node not found in this meshnet", http.StatusNotFound)
+			return
+		case errors.Is(err, core.ErrRouteNotAdvertised):
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		case err != nil:
+			http.Error(w, "set alias host approval: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, http.StatusOK, toView(node, h.coord.Presence.IsOnline(node.ID)))
+	}
+}
+
+// renameMeshnetNode is the meshnet-scoped version of renameNode.
+func (h *handler) renameMeshnetNode(w http.ResponseWriter, r *http.Request) {
+	meshnet, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		http.Error(w, "bad meshnet id", http.StatusBadRequest)
+		return
+	}
+	nodeID, err := strconv.ParseInt(r.PathValue("nodeID"), 10, 64)
+	if err != nil {
+		http.Error(w, "bad node id", http.StatusBadRequest)
+		return
+	}
+	var body struct {
+		Name string `json:"name"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4*1024))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&body); err != nil {
+		http.Error(w, "parse body: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	node, err := h.coord.RenameNodeInMeshnet(r.Context(), core.MeshnetID(meshnet), nodeID, body.Name)
+	switch {
+	case errors.Is(err, core.ErrNodeNotFound):
+		http.Error(w, "node not found in this meshnet", http.StatusNotFound)
+		return
+	case errors.Is(err, core.ErrInvalidNodeName), errors.Is(err, core.ErrNodeNameTaken):
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	case err != nil:
+		http.Error(w, "rename node: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	h.notif.Bump(node.Meshnet)
+	writeJSON(w, http.StatusOK, toView(node, h.coord.Presence.IsOnline(node.ID)))
+}
+
 func (h *handler) listACLRevisions(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
@@ -947,6 +1125,75 @@ func (h *handler) setDisabled(disabled bool) http.HandlerFunc {
 	}
 }
 
+// setMeshnetNodeDisabled is the meshnet-scoped version of setDisabled, refusing
+// cross-meshnet node IDs with 404 so self-hosted admin frontends stay pinned
+// to their single meshnet.
+func (h *handler) setMeshnetNodeDisabled(disabled, meshOnly bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if meshOnly && !h.coord.SelfHosted() {
+			http.NotFound(w, r)
+			return
+		}
+		meshnet, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err != nil {
+			http.Error(w, "bad meshnet id", http.StatusBadRequest)
+			return
+		}
+		nodeID, err := strconv.ParseInt(r.PathValue("nodeID"), 10, 64)
+		if err != nil {
+			http.Error(w, "bad node id", http.StatusBadRequest)
+			return
+		}
+		node, err := h.nodes.Get(r.Context(), nodeID)
+		if err != nil {
+			if errors.Is(err, core.ErrNodeNotFound) {
+				http.Error(w, "node not found in this meshnet", http.StatusNotFound)
+				return
+			}
+			http.Error(w, "get node: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+		if node.Meshnet != core.MeshnetID(meshnet) {
+			http.Error(w, "node not found in this meshnet", http.StatusNotFound)
+			return
+		}
+		if meshOnly {
+			err = h.nodes.SetMeshDisabled(r.Context(), nodeID, disabled)
+			node.MeshDisabled = disabled
+		} else {
+			err = h.nodes.SetDisabled(r.Context(), nodeID, disabled)
+			node.Disabled = disabled
+		}
+		if errors.Is(err, core.ErrNodeNotFound) {
+			http.Error(w, "node not found in this meshnet", http.StatusNotFound)
+			return
+		}
+		if err != nil {
+			http.Error(w, "set disabled: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+		h.notif.Bump(node.Meshnet)
+		h.logger.Info("admin set node disabled", "node_id", nodeID, "meshnet", node.Meshnet, "disabled", disabled, "mesh_only", meshOnly)
+		writeJSON(w, http.StatusOK, toView(node, h.coord.Presence.IsOnline(node.ID)))
+	}
+}
+
+func platformAccessMode(principal string) string {
+	kind, rawID, ok := strings.Cut(principal, ":")
+	id, err := strconv.ParseInt(rawID, 10, 64)
+	if !ok || err != nil || id <= 0 {
+		return ""
+	}
+	switch kind {
+	case "user":
+		return "login"
+	case "apikey":
+		return "agent"
+	default:
+		return ""
+	}
+}
+
 func toView(n *core.Node, online bool) nodeView {
 	v := nodeView{
 		ID:                n.ID,
@@ -954,14 +1201,19 @@ func toView(n *core.Node, online bool) nodeView {
 		Name:              n.Name,
 		HostName:          n.HostName,
 		NamePinned:        n.NamePinned,
+		AccessMode:        platformAccessMode(n.EnrolledBy),
 		TagsPinned:        n.TagsPinned,
 		OwnerUserID:       n.OwnerUserID,
 		OS:                n.OS,
+		ClientType:        n.ClientType,
+		AppVersion:        n.AppVersion,
+		CoreVersion:       n.CoreVersion,
 		BlockIncoming:     n.BlockIncoming,
 		DeviceFingerprint: n.DeviceFingerprint,
 		Approved:          n.Approved,
-		Online:            online,
+		Online:            online && !n.MeshDisabled,
 		Disabled:          n.Disabled,
+		MeshDisabled:      n.MeshDisabled,
 		Tags:              n.Tags,
 		DERPHome:          n.DERPHome,
 	}

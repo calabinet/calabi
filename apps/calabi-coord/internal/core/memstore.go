@@ -27,6 +27,7 @@ func (s *MemNodeStore) Upsert(_ context.Context, n *Node) (*Node, error) {
 	defer s.mu.Unlock()
 	cp := *n
 	if old, ok := s.nodes[cp.ID]; ok {
+		cp.MeshDisabled = old.MeshDisabled
 		cp.RealRoutes = append([]netip.Prefix(nil), old.RealRoutes...)
 		if cp.ACLPortless == nil {
 			cp.ACLPortless = old.ACLPortless
@@ -194,6 +195,17 @@ func (s *MemNodeStore) SetSignedOut(_ context.Context, id int64, signedOut bool)
 		return ErrNodeNotFound
 	}
 	n.SignedOut = signedOut
+	return nil
+}
+
+func (s *MemNodeStore) SetMeshDisabled(_ context.Context, id int64, disabled bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n, ok := s.nodes[id]
+	if !ok {
+		return ErrNodeNotFound
+	}
+	n.MeshDisabled = disabled
 	return nil
 }
 

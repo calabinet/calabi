@@ -64,6 +64,8 @@ type Config struct {
 	// most recent RegisterClient. Sent in the AUTH frame so the edge can
 	// track live presence per device. Refreshed on every EnsureClientRegistered.
 	DeviceID int64 `json:"device_id,omitempty"`
+	// DeviceAccessPublicKey is the public key registered for DeviceID.
+	DeviceAccessPublicKey string `json:"device_access_public_key,omitempty"`
 	// ActiveOrgID mirrors the org_id claim of the saved AccessToken.
 	// surfaced separately so `calabi org current` can display the
 	// active Org without parsing the JWT, and so a stale token (refresh
@@ -314,6 +316,7 @@ func (c *Config) ClearAuth() {
 	c.RefreshToken = ""
 	c.APIKey = ""
 	c.DeviceID = 0
+	c.DeviceAccessPublicKey = ""
 	c.ActiveOrgID = 0
 }
 

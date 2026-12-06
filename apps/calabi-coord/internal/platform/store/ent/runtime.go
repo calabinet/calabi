@@ -201,44 +201,60 @@ func init() {
 	meshnodeDescOs := meshnodeFields[19].Descriptor()
 	// meshnode.DefaultOs holds the default value on creation for the os field.
 	meshnode.DefaultOs = meshnodeDescOs.Default.(string)
+	// meshnodeDescClientType is the schema descriptor for client_type field.
+	meshnodeDescClientType := meshnodeFields[20].Descriptor()
+	// meshnode.DefaultClientType holds the default value on creation for the client_type field.
+	meshnode.DefaultClientType = meshnodeDescClientType.Default.(string)
+	// meshnodeDescAppVersion is the schema descriptor for app_version field.
+	meshnodeDescAppVersion := meshnodeFields[21].Descriptor()
+	// meshnode.DefaultAppVersion holds the default value on creation for the app_version field.
+	meshnode.DefaultAppVersion = meshnodeDescAppVersion.Default.(string)
+	// meshnodeDescCoreVersion is the schema descriptor for core_version field.
+	meshnodeDescCoreVersion := meshnodeFields[22].Descriptor()
+	// meshnode.DefaultCoreVersion holds the default value on creation for the core_version field.
+	meshnode.DefaultCoreVersion = meshnodeDescCoreVersion.Default.(string)
 	// meshnodeDescTagsPinned is the schema descriptor for tags_pinned field.
-	meshnodeDescTagsPinned := meshnodeFields[21].Descriptor()
+	meshnodeDescTagsPinned := meshnodeFields[24].Descriptor()
 	// meshnode.DefaultTagsPinned holds the default value on creation for the tags_pinned field.
 	meshnode.DefaultTagsPinned = meshnodeDescTagsPinned.Default.(bool)
 	// meshnodeDescACLPortless is the schema descriptor for acl_portless field.
-	meshnodeDescACLPortless := meshnodeFields[22].Descriptor()
+	meshnodeDescACLPortless := meshnodeFields[25].Descriptor()
 	// meshnode.DefaultACLPortless holds the default value on creation for the acl_portless field.
 	meshnode.DefaultACLPortless = meshnodeDescACLPortless.Default.(bool)
 	// meshnodeDescACLIcmp is the schema descriptor for acl_icmp field.
-	meshnodeDescACLIcmp := meshnodeFields[23].Descriptor()
+	meshnodeDescACLIcmp := meshnodeFields[26].Descriptor()
 	// meshnode.DefaultACLIcmp holds the default value on creation for the acl_icmp field.
 	meshnode.DefaultACLIcmp = meshnodeDescACLIcmp.Default.(bool)
 	// meshnodeDescTagsJSON is the schema descriptor for tags_json field.
-	meshnodeDescTagsJSON := meshnodeFields[24].Descriptor()
+	meshnodeDescTagsJSON := meshnodeFields[27].Descriptor()
 	// meshnode.DefaultTagsJSON holds the default value on creation for the tags_json field.
 	meshnode.DefaultTagsJSON = meshnodeDescTagsJSON.Default.(string)
 	// meshnodeDescApproved is the schema descriptor for approved field.
-	meshnodeDescApproved := meshnodeFields[25].Descriptor()
+	meshnodeDescApproved := meshnodeFields[28].Descriptor()
 	// meshnode.DefaultApproved holds the default value on creation for the approved field.
 	meshnode.DefaultApproved = meshnodeDescApproved.Default.(bool)
+	// meshnodeDescMeshDisabled is the schema descriptor for mesh_disabled field.
+	meshnodeDescMeshDisabled := meshnodeFields[29].Descriptor()
+	// meshnode.DefaultMeshDisabled holds the default value on creation for the mesh_disabled field.
+	meshnode.DefaultMeshDisabled = meshnodeDescMeshDisabled.Default.(bool)
 	// meshnodeDescDisabled is the schema descriptor for disabled field.
-	meshnodeDescDisabled := meshnodeFields[26].Descriptor()
+	meshnodeDescDisabled := meshnodeFields[30].Descriptor()
 	// meshnode.DefaultDisabled holds the default value on creation for the disabled field.
 	meshnode.DefaultDisabled = meshnodeDescDisabled.Default.(bool)
 	// meshnodeDescEnrolledBy is the schema descriptor for enrolled_by field.
-	meshnodeDescEnrolledBy := meshnodeFields[27].Descriptor()
+	meshnodeDescEnrolledBy := meshnodeFields[31].Descriptor()
 	// meshnode.DefaultEnrolledBy holds the default value on creation for the enrolled_by field.
 	meshnode.DefaultEnrolledBy = meshnodeDescEnrolledBy.Default.(string)
 	// meshnodeDescSignedOut is the schema descriptor for signed_out field.
-	meshnodeDescSignedOut := meshnodeFields[28].Descriptor()
+	meshnodeDescSignedOut := meshnodeFields[32].Descriptor()
 	// meshnode.DefaultSignedOut holds the default value on creation for the signed_out field.
 	meshnode.DefaultSignedOut = meshnodeDescSignedOut.Default.(bool)
 	// meshnodeDescCreatedAt is the schema descriptor for created_at field.
-	meshnodeDescCreatedAt := meshnodeFields[29].Descriptor()
+	meshnodeDescCreatedAt := meshnodeFields[33].Descriptor()
 	// meshnode.DefaultCreatedAt holds the default value on creation for the created_at field.
 	meshnode.DefaultCreatedAt = meshnodeDescCreatedAt.Default.(func() time.Time)
 	// meshnodeDescLastSeen is the schema descriptor for last_seen field.
-	meshnodeDescLastSeen := meshnodeFields[30].Descriptor()
+	meshnodeDescLastSeen := meshnodeFields[34].Descriptor()
 	// meshnode.DefaultLastSeen holds the default value on creation for the last_seen field.
 	meshnode.DefaultLastSeen = meshnodeDescLastSeen.Default.(func() time.Time)
 	// meshnode.UpdateDefaultLastSeen holds the default value on update for the last_seen field.

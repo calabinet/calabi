@@ -79,10 +79,45 @@ func (h *handler) listRelays(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	out := make([]relayView, 0, len(relays))
+	registeredRegions := make(map[string]bool, len(relays))
 	for _, rl := range relays {
+		registeredRegions[rl.RegionCode()] = true
 		out = append(out, toRelayView(rl, homed[rl.RegionCode()]))
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"relays": out})
+	// Also include static/configured DERP map relays (e.g. CALABI_COORD_DERP_ADDR
+	// or CALABI_COORD_DERP_MAP_FILE in self-hosted deployments) in a separate
+	// field so existing callers reading "relays" stay unchanged while self-hosted
+	// UIs can display the active built-in relay(s) and their homed device counts.
+	configured := make([]relayView, 0)
+	if h.coord.DERP != nil {
+		if dm, err := h.coord.DERP.DERPMap(r.Context(), meshnet); err == nil {
+			for _, reg := range dm.Regions {
+				if registeredRegions[reg.Code] {
+					continue
+				}
+				for _, node := range reg.Nodes {
+					configured = append(configured, relayView{
+						Label:      reg.Code,
+						RegionCode: reg.Code,
+						HostName:   node.HostName,
+						DERPPort:   node.DERPPort,
+						STUNPort:   node.STUNPort,
+						Enabled:    true,
+						TLS:        node.TLS.Enabled(),
+						NodesHomed: homed[reg.Code],
+					})
+				}
+			}
+		}
+	}
+	resp := map[string]any{
+		"relays":            out,
+		"configured_relays": configured,
+	}
+	if pub := h.coord.RelayGrantPublicKey(); pub != nil {
+		resp["grant_pubkey"] = base64.StdEncoding.EncodeToString(pub)
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 type registerRelayRequest struct {

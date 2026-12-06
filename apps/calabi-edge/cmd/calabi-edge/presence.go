@@ -22,12 +22,11 @@ import (
 // per tick, and this change made the cadence operator-tunable so
 // prod can run at 15-20s without code changes.
 const defaultPresenceInterval = 15 * time.Second
+const devicePresenceExpiry = 45 * time.Second
 
 // runPresenceReporter walks the live session set every `interval`
-// and uploads the active device_ids to identity-svc. Sessions whose
-// AUTH frame carried no device_id are
-// silently skipped — the console will simply show those rows as offline,
-// which matches user expectation for clients that never registered.
+// and uploads the active sessions to identity-svc. The response includes
+// sessions that no longer meet the organization's device access policy.
 //
 // interval=0 falls back to defaultPresenceInterval. It stopped being
 // configurable in 2.0.0 — the parameter stays so this stays testable.
@@ -63,35 +62,44 @@ func runPresenceReporter(
 	log := logger.With("component", "presence-reporter", "edge", edgeNodeID, "interval", interval)
 	t := time.NewTicker(interval)
 	defer t.Stop()
+	lastPolicyCheck := time.Now()
 
 	publish := func() {
 		entries := make([]identity.PresenceEntry, 0, 16)
+		proved := make([]*session.Session, 0, 16)
 		mgr.All(func(s *session.Session) bool {
-			if s.DeviceID > 0 {
-				// TenantID is the numeric org_id stringified at handshake
-				// (see identity.Verifier.Verify). Parse back to int64; on
-				// parse failure we still report client_id but with
-				// org_id=0 — identity-svc tolerates that (legacy shape)
-				// and just won't count it toward the online cap.
-				var orgID int64
-				if v, err := strconv.ParseInt(strings.TrimSpace(s.TenantID), 10, 64); err == nil {
-					orgID = v
-				}
-				entries = append(entries, identity.PresenceEntry{
-					ClientID:  s.DeviceID,
-					OrgID:     orgID,
-					ConnEpoch: s.ConnEpoch,
-				})
+			if s.DeviceVerified {
+				proved = append(proved, s)
 			}
+			orgID, _ := strconv.ParseInt(strings.TrimSpace(s.TenantID), 10, 64)
+			entries = append(entries, identity.PresenceEntry{
+				ClientID:       s.DeviceID,
+				OrgID:          orgID,
+				ConnEpoch:      s.ConnEpoch,
+				SessionID:      s.ID,
+				DeviceVerified: s.DeviceVerified,
+			})
 			return true
 		})
 		// Always report — empty set is a valid signal ("nobody home").
 		// identity-svc tolerates the empty list AND uses
 		// it as the trigger to clear any stale rows still stamped with
 		// this edge_node_id.
-		if err := identityCli.ReportPresence(ctx, edgeNodeID, edgeNodeLabel, entries); err != nil {
+		revoked, err := identityCli.ReportPresence(ctx, edgeNodeID, edgeNodeLabel, entries)
+		if err != nil {
 			log.Debug("presence report failed", "err", err, "n", len(entries))
+			if time.Since(lastPolicyCheck) >= devicePresenceExpiry {
+				for _, s := range proved {
+					_ = s.Close()
+				}
+			}
 			return
+		}
+		lastPolicyCheck = time.Now()
+		for _, id := range revoked {
+			if s := mgr.Get(id); s != nil {
+				_ = s.Close()
+			}
 		}
 		if len(entries) > 0 {
 			log.Debug("presence reported", "n", len(entries))

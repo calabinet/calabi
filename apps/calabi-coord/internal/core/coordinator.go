@@ -28,10 +28,13 @@ var ErrNodeSignedOut = errors.New("core: node signed out; enroll with an auth ke
 // seam with either self-hosted (in-memory/file) or platform (DB/tenant) stores and
 // is the SAME code the self-hosted coordinator ships.
 type Coordinator struct {
-	Performance Performance
-	Nodes       NodeStore
-	Policy      PolicyStore
-	IPAM        IPAM
+	// PlatformDeviceAllowed checks the live platform device access policy.
+	// It is unset for self-hosted deployments.
+	PlatformDeviceAllowed func(*Node) bool
+	Performance           Performance
+	Nodes                 NodeStore
+	Policy                PolicyStore
+	IPAM                  IPAM
 	// AliasIPAM hands out stand-in prefixes for subnet routes that would collide
 	// with consumers' own LANs. Nil = this deployment does not offer aliasing:
 	// requests are simply not granted and routes publish under their real CIDRs,
@@ -180,6 +183,9 @@ type RegisterInput struct {
 	Tags []string
 	// DeviceFingerprint is the daemon's per-install id (a claim; display only).
 	DeviceFingerprint string
+	ClientType        string
+	AppVersion        string
+	CoreVersion       string
 	// OS is the platform the daemon's runtime reported (windows/linux/darwin).
 	// A claim, display only — nothing authorizes on it.
 	OS string
@@ -296,7 +302,7 @@ func (c *Coordinator) register(ctx context.Context, in RegisterInput, changed *b
 		before := cloneMapNode(*existing)
 		// An admin-disabled node may not rejoin — refuse before touching
 		// any state, so its reconnect loop can't quietly re-enroll.
-		if existing.Disabled {
+		if existing.Disabled || existing.MeshDisabled {
 			if c.Logger != nil {
 				c.Logger.Info("node re-enrollment refused: disabled", "node_id", existing.ID, "meshnet", existing.Meshnet)
 			}
@@ -353,6 +359,11 @@ func (c *Coordinator) register(ctx context.Context, in RegisterInput, changed *b
 		if in.OS != "" {
 			existing.OS = in.OS
 		}
+		if in.ClientType != "" {
+			existing.ClientType = in.ClientType
+			existing.AppVersion = in.AppVersion
+			existing.CoreVersion = in.CoreVersion
+		}
 		existing.AdvertisedRoutes = in.AdvertisedRoutes
 		if existing.RoutesReviewed || routeMode == routesWaitForAdmin {
 			// An admin has managed this node, or the org has routes wait for one:
@@ -366,10 +377,23 @@ func (c *Coordinator) register(ctx context.Context, in RegisterInput, changed *b
 			// that already work.
 			existing.ApprovedRoutes = intersectPrefixes(existing.ApprovedRoutes, in.AdvertisedRoutes)
 		} else {
-			// Never reviewed, in a meshnet that auto-approves: behave as before
-			// approval existed — except for a CIDR a peer already publishes, which
-			// waits for an admin.
-			existing.ApprovedRoutes = autoApprovable(in.AdvertisedRoutes, peers, existing.ID, routeMode == routesAutoAll, c.Logger, in.Meshnet)
+			// Never reviewed, in a meshnet that auto-approves: keep any already
+			// approved routes the node still advertises (for example an exit route
+			// that was approved under legacy mode before switching to managed with
+			// auto_approve_routes enabled), and only evaluate newly advertised
+			// claims under the current policy — except for a CIDR a peer already
+			// publishes, which waits for an admin.
+			kept := intersectPrefixes(existing.ApprovedRoutes, in.AdvertisedRoutes)
+			var added []netip.Prefix
+			for _, r := range in.AdvertisedRoutes {
+				if !containsPrefix(kept, r) {
+					added = append(added, r)
+				}
+			}
+			if len(added) > 0 {
+				kept = append(kept, autoApprovable(added, peers, existing.ID, routeMode == routesAutoAll, c.Logger, in.Meshnet)...)
+			}
+			existing.ApprovedRoutes = kept
 		}
 		// A daemon restart with an edited config is how an alias request changes,
 		// so reconcile on the re-enrollment path too — and AFTER the approval
@@ -398,7 +422,7 @@ func (c *Coordinator) register(ctx context.Context, in RegisterInput, changed *b
 		if stored.Meshnet != existing.Meshnet || stored.NodeKey != existing.NodeKey || stored.ID != existing.ID {
 			return nil, ErrNodeNotFound
 		}
-		if stored.Disabled {
+		if stored.Disabled || stored.MeshDisabled {
 			return nil, ErrNodeDisabled
 		}
 		if in.Reauth && stored.SignedOut {
@@ -506,6 +530,9 @@ func (c *Coordinator) register(ctx context.Context, in RegisterInput, changed *b
 		Overlay:           addr,
 		DeviceFingerprint: in.DeviceFingerprint,
 		OS:                in.OS,
+		ClientType:        in.ClientType,
+		AppVersion:        in.AppVersion,
+		CoreVersion:       in.CoreVersion,
 		BlockIncoming:     in.BlockIncoming,
 		ACLPortless:       &in.ACLPortless,
 		ACLICMP:           &in.ACLICMP,
@@ -553,7 +580,7 @@ func (c *Coordinator) NetMapFor(ctx context.Context, nodeID int64) (result *NetM
 	}
 	// A disabled node gets no map — the RPC layer terminates its
 	// stream. Returning the sentinel keeps that decision in one place.
-	if self.Disabled {
+	if !c.AllowsMeshNode(self) {
 		return nil, ErrNodeDisabled
 	}
 	// A device awaiting approval enrolls and keeps its address but reaches
@@ -587,7 +614,7 @@ func (c *Coordinator) NetMapFor(ctx context.Context, nodeID int64) (result *NetM
 	for _, n := range all {
 		// Skip self and any admin-disabled peer — a disabled node is invisible to
 		// everyone until re-enabled.
-		if n.ID != self.ID && !n.Disabled && n.Approved {
+		if n.ID != self.ID && c.AllowsMeshNode(n) && n.Approved {
 			candidates = append(candidates, n)
 		}
 	}
@@ -629,6 +656,10 @@ func (c *Coordinator) NetMapFor(ctx context.Context, nodeID int64) (result *NetM
 		nm.Peers = append(nm.Peers, *p)
 	}
 	return nm, nil
+}
+
+func (c *Coordinator) AllowsMeshNode(n *Node) bool {
+	return !n.Disabled && !n.MeshDisabled && (c.PlatformDeviceAllowed == nil || c.PlatformDeviceAllowed(n))
 }
 
 // nodesWithServices lists a meshnet's nodes with their declared services
@@ -755,6 +786,19 @@ func (c *Coordinator) RenameNode(ctx context.Context, nodeID int64, name string)
 	self.Name = name
 	self.NamePinned = true
 	return self, nil
+}
+
+// RenameNodeInMeshnet is the meshnet-scoped variant of RenameNode: a node ID
+// belonging to another meshnet returns ErrNodeNotFound.
+func (c *Coordinator) RenameNodeInMeshnet(ctx context.Context, t MeshnetID, nodeID int64, name string) (*Node, error) {
+	self, err := c.Nodes.Get(ctx, nodeID)
+	if err != nil {
+		return nil, err
+	}
+	if self.Meshnet != t {
+		return nil, ErrNodeNotFound
+	}
+	return c.RenameNode(ctx, nodeID, name)
 }
 
 // SetNodeTags replaces a node's ACL tags and pins them, so the daemon's next
@@ -976,6 +1020,88 @@ func (c *Coordinator) ReviewRoutes(ctx context.Context, t MeshnetID, nodeID int6
 	if node.Meshnet != t {
 		return nil, ErrNodeNotFound
 	}
+	return c.applyReviewedRoutesLocked(ctx, t, node, approved, realRoutes, aliasHosts)
+}
+
+// SetRouteApproval atomically approves or revokes one route on a node under
+// the meshnet lock. Unlike ReviewRoutes (which replaces the entire approved
+// set), concurrent single-route approvals or revocations on the same device
+// compose cleanly instead of overwriting each other.
+func (c *Coordinator) SetRouteApproval(ctx context.Context, t MeshnetID, nodeID int64, route netip.Prefix, approve bool) (*Node, error) {
+	if !route.IsValid() {
+		return nil, fmt.Errorf("%w: invalid route prefix", ErrRouteNotAdvertised)
+	}
+	route = route.Masked()
+	unlock, err := c.lockMeshnet(ctx, t)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	node, err := c.Nodes.Get(ctx, nodeID)
+	if err != nil {
+		return nil, err
+	}
+	if node.Meshnet != t {
+		return nil, ErrNodeNotFound
+	}
+	if approve && !containsPrefix(node.AdvertisedRoutes, route) {
+		return nil, fmt.Errorf("%w: %s is not advertised by this node", ErrRouteNotAdvertised, route)
+	}
+	base := intersectPrefixes(node.ApprovedRoutes, node.AdvertisedRoutes)
+	approved := make([]netip.Prefix, 0, len(base)+1)
+	for _, r := range base {
+		if !approve && r == route {
+			continue
+		}
+		if !containsPrefix(approved, r) {
+			approved = append(approved, r)
+		}
+	}
+	if approve && !containsPrefix(approved, route) {
+		approved = append(approved, route)
+	}
+	return c.applyReviewedRoutesLocked(ctx, t, node, approved, nil, nil)
+}
+
+// SetAliasHostApproval atomically approves or revokes one requested host alias
+// target (/32) on a node under the meshnet lock without disturbing concurrent
+// route or alias approvals on the same device.
+func (c *Coordinator) SetAliasHostApproval(ctx context.Context, t MeshnetID, nodeID int64, host netip.Prefix, approve bool) (*Node, error) {
+	if !host.IsValid() || !host.Addr().Is4() || host.Bits() != 32 {
+		return nil, fmt.Errorf("%w: invalid host alias target", ErrRouteNotAdvertised)
+	}
+	host = host.Masked()
+	unlock, err := c.lockMeshnet(ctx, t)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	node, err := c.Nodes.Get(ctx, nodeID)
+	if err != nil {
+		return nil, err
+	}
+	if node.Meshnet != t {
+		return nil, ErrNodeNotFound
+	}
+	approved := intersectPrefixes(node.ApprovedRoutes, node.AdvertisedRoutes)
+	existing := AliasHostTargets(node.ApprovedAliasHosts, approved)
+	nextHosts := make([]netip.Prefix, 0, len(existing)+1)
+	for _, h := range existing {
+		if !approve && h == host {
+			continue
+		}
+		if containsPrefix(node.HostAliasRequests, h) && !containsPrefix(nextHosts, h) {
+			nextHosts = append(nextHosts, h)
+		}
+	}
+	if approve && !containsPrefix(nextHosts, host) {
+		nextHosts = append(nextHosts, host)
+	}
+	return c.applyReviewedRoutesLocked(ctx, t, node, approved, nil, &nextHosts)
+}
+
+func (c *Coordinator) applyReviewedRoutesLocked(ctx context.Context, t MeshnetID, node *Node, approved []netip.Prefix, realRoutes, aliasHosts *[]netip.Prefix) (*Node, error) {
+	nodeID := node.ID
 	for _, r := range approved {
 		if !containsPrefix(node.AdvertisedRoutes, r) {
 			return nil, fmt.Errorf("%w: %s is not advertised by this node", ErrRouteNotAdvertised, r)
@@ -1181,7 +1307,7 @@ func ownerSeatCount(nodes []*Node, ownerUserID int64) int {
 	}
 	n := 0
 	for _, nd := range nodes {
-		if !nd.Disabled && nd.OwnerUserID == ownerUserID {
+		if !nd.Disabled && !nd.MeshDisabled && nd.OwnerUserID == ownerUserID {
 			n++
 		}
 	}
@@ -1191,7 +1317,7 @@ func ownerSeatCount(nodes []*Node, ownerUserID int64) int {
 // seatCounts splits a node set into active (seat-occupying) and disabled counts.
 func seatCounts(nodes []*Node) (active, disabled int) {
 	for _, n := range nodes {
-		if n.Disabled {
+		if n.Disabled || n.MeshDisabled {
 			disabled++
 		} else {
 			active++
@@ -1245,7 +1371,7 @@ func (c *Coordinator) UpdateDeclarations(ctx context.Context, in UpdateDeclarati
 	// A disabled node is refused here for the same reason it is refused
 	// re-enrollment: an admin took it out of the mesh, and its own reconnect
 	// loop must not be able to keep editing what the mesh knows about it.
-	if existing.Disabled {
+	if existing.Disabled || existing.MeshDisabled {
 		return nil, ErrNodeDisabled
 	}
 	if in.DeviceFingerprint != "" {

@@ -105,9 +105,14 @@ func TestNetMapSendsPeersTheAliasAndTheRouterBothHalves(t *testing.T) {
 			t.Errorf("peers were told the REAL cidr %s — that is the collision the alias removes", real)
 		}
 	}
-	// A peer is never told anyone else's mapping.
+	// The netmap-level subnet_aliases is only for self; the peer carries its own
+	// active stand-in mapping for display without leaking real CIDRs into allowed_ips.
 	if len(out.GetSubnetAliases()) != 0 {
-		t.Errorf("a peer's netmap carries subnet_aliases %v", out.GetSubnetAliases())
+		t.Errorf("a peer's netmap carries self subnet_aliases %v", out.GetSubnetAliases())
+	}
+	peerAliases := out.Peers[0].GetSubnetAliases()
+	if len(peerAliases) != 1 || peerAliases[0].GetAlias() != alias.String() || peerAliases[0].GetReal() != real.String() {
+		t.Fatalf("peer subnet_aliases = %v, want %s -> %s", peerAliases, real, alias)
 	}
 
 	// As ITSELF.
@@ -138,6 +143,10 @@ func TestNetMapPublishesHostAliasAlongsideItsRealSubnet(t *testing.T) {
 		slices.Contains(allowed, host.String()) {
 		t.Fatalf("unexpected peer routes: %v", allowed)
 	}
+	peerAliases := out.GetPeers()[0].GetSubnetAliases()
+	if len(peerAliases) != 1 || peerAliases[0].GetReal() != host.String() || peerAliases[0].GetAlias() != alias.String() {
+		t.Fatalf("peer received wrong mapping: %v", peerAliases)
+	}
 	self := toProtoNetMap(&core.NetMap{Self: router}).GetSubnetAliases()
 	if len(self) != 1 || self[0].GetReal() != host.String() || self[0].GetAlias() != alias.String() {
 		t.Fatalf("router received wrong mapping: %v", self)
@@ -145,6 +154,9 @@ func TestNetMapPublishesHostAliasAlongsideItsRealSubnet(t *testing.T) {
 	router.ApprovedAliasHosts = nil
 	if stale := toProtoNetMap(&core.NetMap{Self: router}).GetSubnetAliases(); len(stale) != 0 {
 		t.Fatalf("revoked mapping is still live: %v", stale)
+	}
+	if stalePeer := toProtoNetMap(&core.NetMap{Peers: []core.Node{router}}).GetPeers()[0].GetSubnetAliases(); len(stalePeer) != 0 {
+		t.Fatalf("revoked peer mapping is still live: %v", stalePeer)
 	}
 }
 

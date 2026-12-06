@@ -66,6 +66,9 @@ type RegisterParams struct {
 	// install never registered a device. Display only — the coordinator does
 	// not authorize on it.
 	DeviceFingerprint string
+	ClientType        string
+	AppVersion        string
+	CoreVersion       string
 	// BlockIncoming is this machine's own shields switch, REPORTED so the console
 	// can show it. It is not how the setting takes effect — enforcement is the
 	// node's own packet filter, which is why it holds with the coordinator
@@ -152,6 +155,9 @@ func (c *CoordClient) register(ctx context.Context, p RegisterParams, reauth boo
 		ProtocolVersion:   meshproto.ProtocolVersion,
 		Capabilities:      capabilities,
 		DeviceFingerprint: p.DeviceFingerprint,
+		ClientType:        p.ClientType,
+		AppVersion:        p.AppVersion,
+		CoreVersion:       p.CoreVersion,
 		// runtime.GOOS, not a config field: this has to be the truth about the
 		// running binary, and a value an operator could set would only ever be
 		// wrong. It is display-only on the far side, so nothing rests on it.

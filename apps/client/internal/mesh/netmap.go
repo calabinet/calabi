@@ -44,6 +44,7 @@ type Peer struct {
 	DiscoKey                               meshproto.DiscoKey
 	Overlay                                netip.Addr
 	AllowedIPs                             []netip.Prefix
+	SubnetAliases                          []SubnetAlias
 	Endpoints                              []netip.AddrPort
 	DERPHome                               string
 }
@@ -384,6 +385,14 @@ func peerFromProto(pp *meshpb.Peer) (Peer, error) {
 			return Peer{}, fmt.Errorf("allowed_ip %q: %w", cidr, err)
 		}
 		p.AllowedIPs = append(p.AllowedIPs, pfx)
+	}
+	for _, pa := range pp.GetSubnetAliases() {
+		alias, aerr := netip.ParsePrefix(pa.GetAlias())
+		real, rerr := netip.ParsePrefix(pa.GetReal())
+		if aerr != nil || rerr != nil || alias.Bits() != real.Bits() {
+			continue
+		}
+		p.SubnetAliases = append(p.SubnetAliases, SubnetAlias{Alias: alias.Masked(), Real: real.Masked()})
 	}
 	for _, ep := range pp.GetEndpoints() {
 		ap, err := netip.ParseAddrPort(ep)

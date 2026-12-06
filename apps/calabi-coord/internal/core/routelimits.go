@@ -120,6 +120,14 @@ func autoApprovable(claims []netip.Prefix, peers []*Node, selfID int64, allowExi
 	for _, r := range claims {
 		contested := false
 		for _, pub := range published {
+			// Default routes (0.0.0.0/0, ::/0) are exit routes selected
+			// explicitly by consumers and matched after narrower subnets.
+			// Comparing an exit route against a subnet route with Overlaps
+			// would falsely treat every IPv4/IPv6 subnet as colliding with
+			// an existing exit device.
+			if isExitRoute(r) != isExitRoute(pub.prefix) {
+				continue
+			}
 			if r.Overlaps(pub.prefix) {
 				if logger != nil {
 					logger.Warn("not auto-approving a subnet route a peer already publishes; an admin must decide",

@@ -270,17 +270,19 @@ func runAuthKeyRevoke(args []string) int {
 	return 0
 }
 
-// cliNode is the part of GET /admin/meshnets/{id}/nodes the device list shows.
+// cliNode is the part of GET /admin/meshnets/{id}/nodes the device/route list shows.
 type cliNode struct {
-	ID       int64    `json:"id"`
-	Name     string   `json:"name"`
-	OS       string   `json:"os"`
-	Overlay  string   `json:"overlay"`
-	Online   bool     `json:"online"`
-	Approved bool     `json:"approved"`
-	Disabled bool     `json:"disabled"`
-	Tags     []string `json:"tags"`
-	LastSeen string   `json:"last_seen"`
+	ID               int64    `json:"id"`
+	Name             string   `json:"name"`
+	OS               string   `json:"os"`
+	Overlay          string   `json:"overlay"`
+	Online           bool     `json:"online"`
+	Approved         bool     `json:"approved"`
+	Disabled         bool     `json:"disabled"`
+	Tags             []string `json:"tags"`
+	AdvertisedRoutes []string `json:"advertised_routes"`
+	ApprovedRoutes   []string `json:"approved_routes"`
+	LastSeen         string   `json:"last_seen"`
 }
 
 // runDevice is `calabi-coord device`: the devices of a meshnet, and what an
@@ -288,7 +290,7 @@ type cliNode struct {
 // once; its tunnels stop when the grant it holds for the edge runs out, within
 // the hour.
 func runDevice(args []string) int {
-	const usage = "usage: calabi-coord device list | approve <id> | disable <id> | enable <id> | delete <id>   [flags]"
+	const usage = "usage: calabi-coord device list | approve <id> | unapprove <id> | disable <id> | enable <id> | delete <id>   [flags]"
 	if len(args) == 0 {
 		fmt.Fprintln(os.Stderr, usage)
 		return 2
@@ -297,10 +299,11 @@ func runDevice(args []string) int {
 		return runDeviceList(args[1:])
 	}
 	path := map[string]string{
-		"approve": "/admin/meshnets/%[1]d/nodes/%[2]d/approve",
-		"disable": "/admin/nodes/%[2]d/disable",
-		"enable":  "/admin/nodes/%[2]d/enable",
-		"delete":  "/admin/meshnets/%[1]d/nodes/%[2]d",
+		"approve":   "/admin/meshnets/%[1]d/nodes/%[2]d/approve",
+		"unapprove": "/admin/meshnets/%[1]d/nodes/%[2]d/unapprove",
+		"disable":   "/admin/meshnets/%[1]d/nodes/%[2]d/disable",
+		"enable":    "/admin/meshnets/%[1]d/nodes/%[2]d/enable",
+		"delete":    "/admin/meshnets/%[1]d/nodes/%[2]d",
 	}[args[0]]
 	if path == "" {
 		fmt.Fprintf(os.Stderr, "calabi-coord device: unknown command %q\n%s\n", args[0], usage)
@@ -336,12 +339,107 @@ func runDevice(args []string) int {
 	switch args[0] {
 	case "approve":
 		fmt.Fprintf(os.Stderr, "Device %d approved.\n", id)
+	case "unapprove":
+		fmt.Fprintf(os.Stderr, "Device %d unapproved: it has left peers' netmaps until approved again.\n", id)
 	case "enable":
 		fmt.Fprintf(os.Stderr, "Device %d enabled.\n", id)
 	case "disable":
 		fmt.Fprintf(os.Stderr, "Device %d disabled: it has left the mesh, and its tunnels stop within the hour. `device enable %d` brings it back.\n", id, id)
 	case "delete":
 		fmt.Fprintf(os.Stderr, "Device %d deleted: it has left the mesh, and its tunnels stop within the hour. It needs a new invite to join again.\n", id)
+	}
+	return 0
+}
+
+// runRoute is `calabi-coord route`: inspect, approve, or revoke individual
+// advertised subnet/exit routes using the same atomic approval endpoints as
+// Calabi Manager.
+func runRoute(args []string) int {
+	const usage = "usage: calabi-coord route list | approve <device-id> <cidr> | revoke <device-id> <cidr>   [flags]"
+	if len(args) == 0 {
+		fmt.Fprintln(os.Stderr, usage)
+		return 2
+	}
+	switch args[0] {
+	case "list":
+		return runRouteList(args[1:])
+	case "approve", "revoke":
+		return runRouteSet(args[0], args[1:])
+	default:
+		fmt.Fprintf(os.Stderr, "calabi-coord route: unknown command %q\n%s\n", args[0], usage)
+		return 2
+	}
+}
+
+func runRouteList(args []string) int {
+	fs := flag.NewFlagSet("route list", flag.ContinueOnError)
+	af := addAdminFlags(fs)
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	c, err := af.client()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "calabi-coord route list:", err)
+		return 1
+	}
+	var nodes []cliNode
+	if err := c.do(http.MethodGet, fmt.Sprintf("/admin/meshnets/%d/nodes", *af.meshnet), nil, &nodes); err != nil {
+		fmt.Fprintln(os.Stderr, "calabi-coord route list:", err)
+		return 1
+	}
+	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "DEVICE\tNAME\tTYPE\tCIDR\tSTATE")
+	for _, n := range nodes {
+		approved := make(map[string]bool, len(n.ApprovedRoutes))
+		for _, r := range n.ApprovedRoutes {
+			approved[r] = true
+		}
+		for _, r := range n.AdvertisedRoutes {
+			kind := "subnet"
+			if r == "0.0.0.0/0" || r == "::/0" {
+				kind = "exit"
+			}
+			state := "pending"
+			if approved[r] {
+				state = "approved"
+			}
+			fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\n", n.ID, n.Name, kind, r, state)
+		}
+	}
+	_ = tw.Flush()
+	return 0
+}
+
+func runRouteSet(action string, args []string) int {
+	fs := flag.NewFlagSet("route "+action, flag.ContinueOnError)
+	af := addAdminFlags(fs)
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if fs.NArg() != 2 {
+		fmt.Fprintf(os.Stderr, "usage: calabi-coord route %s [flags] <device-id> <cidr>\n", action)
+		return 2
+	}
+	id, err := strconv.ParseInt(fs.Arg(0), 10, 64)
+	if err != nil || id <= 0 {
+		fmt.Fprintf(os.Stderr, "calabi-coord route %s: device-id must be a positive integer\n", action)
+		return 2
+	}
+	cidr := strings.TrimSpace(fs.Arg(1))
+	c, err := af.client()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "calabi-coord route %s: %v\n", action, err)
+		return 1
+	}
+	path := fmt.Sprintf("/admin/meshnets/%d/nodes/%d/routes/%s", *af.meshnet, id, action)
+	if err := c.do(http.MethodPost, path, map[string]string{"route": cidr}, nil); err != nil {
+		fmt.Fprintf(os.Stderr, "calabi-coord route %s: %v\n", action, err)
+		return 1
+	}
+	if action == "approve" {
+		fmt.Fprintf(os.Stderr, "Route %s on device %d approved.\n", cidr, id)
+	} else {
+		fmt.Fprintf(os.Stderr, "Route %s on device %d revoked.\n", cidr, id)
 	}
 	return 0
 }

@@ -226,7 +226,11 @@ func runHTTP(args []string) int {
 	defer edge.Close()
 	edgeAddr := edge.addr
 
-	cli := edge.newSession(logger, *name)
+	cli, err := edge.newSession(logger, *name)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "calabi: device authentication:", err)
+		return 1
+	}
 
 	state := status.New(version, edgeAddr)
 	cli.AttachTracker(state)

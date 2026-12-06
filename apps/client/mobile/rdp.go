@@ -20,6 +20,11 @@ import (
 // Local in-process capabilities only. No Windows credentials cross Core.Call.
 var errRDPMeshRecovering = errors.New("mesh_reconnecting")
 
+// Verified tickets remain valid across phone background / Doze pauses; live
+// engine, context, peer membership, overlay IP, port and certificate pin are
+// still checked on every verify call, and disconnect/close revokes immediately.
+const rdpVerifiedTicketTTL = 24 * time.Hour
+
 type rdpTarget struct {
 	Key       string   `json:"device_key"`
 	Name      string   `json:"name"`
@@ -196,6 +201,37 @@ func (c *Core) handleRDPPrepare(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, result)
 }
 
+func (c *Core) rdpVerifyRecovering(ticket rdpTicket, port int, resolveErr error) bool {
+	if c.currentEngine() != ticket.engine || c.fileContext() != ticket.context {
+		return false
+	}
+	if errors.Is(resolveErr, errRDPMeshRecovering) {
+		return true
+	}
+	if resolveErr == nil || resolveErr.Error() != "certificate_unavailable" {
+		return false
+	}
+	e, local, peers, err := c.rdpPeers()
+	if err != nil || e != ticket.engine || local != ticket.local {
+		return false
+	}
+	for _, p := range peers {
+		if p.NodeKey.String() != ticket.key {
+			continue
+		}
+		if p.OS != "windows" || (!p.SameOwner && len(p.RemoteLoginToPeer) == 0) || p.Overlay.String() != ticket.peer {
+			return false
+		}
+		if len(p.RemoteLoginToPeer) > 0 && !slices.Contains(p.RemoteLoginToPeer, uint16(port)) {
+			return false
+		}
+		// Peer is still an authorized Windows member at the same overlay IP,
+		// and its live RDP pin is temporarily absent while the desktop service restarts.
+		return p.RDPPin == ""
+	}
+	return false
+}
+
 func (c *Core) handleRDPVerify(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Token string `json:"token"`
@@ -221,14 +257,14 @@ func (c *Core) handleRDPVerify(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 403, "remote_identity_changed")
 		return
 	}
-	// A temporary coordinator reconnect is not a new authority. Retain the ticket
-	// for a paused client, but never authorize a socket until the full check passes.
+	// A temporary coordinator reconnect or peer service restart is not a new authority.
+	// Retain the ticket for a paused client, but never authorize a socket until full verification passes.
 	current, err := c.resolveRDP(ticket.key)
-	if errors.Is(err, errRDPMeshRecovering) && c.currentEngine() == ticket.engine && c.fileContext() == ticket.context &&
+	if c.rdpVerifyRecovering(ticket, port, err) &&
 		subtle.ConstantTimeCompare([]byte(strings.ToLower(in.Pin)), []byte(ticket.pin)) == 1 {
 		c.rdpMu.Lock()
 		if _, ok := c.rdpTickets[in.Token]; ok {
-			ticket.expires = time.Now().Add(30 * time.Second)
+			ticket.expires = time.Now().Add(rdpVerifiedTicketTTL)
 			c.rdpTickets[in.Token] = ticket
 		}
 		c.rdpMu.Unlock()
@@ -248,7 +284,7 @@ func (c *Core) handleRDPVerify(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 403, "session_closed")
 		return
 	}
-	ticket.expires = time.Now().Add(30 * time.Second)
+	ticket.expires = time.Now().Add(rdpVerifiedTicketTTL)
 	c.rdpTickets[in.Token] = ticket
 	if ticket.copy != nil {
 		ticket.copy.verified.Store(true)

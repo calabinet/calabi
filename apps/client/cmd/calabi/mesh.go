@@ -22,6 +22,7 @@ import (
 
 	"github.com/calabinet/calabi/apps/client/internal/creds"
 	"github.com/calabinet/calabi/apps/client/internal/mesh"
+	"github.com/calabinet/calabi/apps/client/internal/platform/clientreg"
 	"github.com/calabinet/calabi/apps/client/internal/trust"
 	meshproto "github.com/calabinet/calabi/pkg/mesh-proto"
 )
@@ -42,6 +43,8 @@ func runMesh(args []string) int {
 		return runMeshUp(args[1:])
 	case "status":
 		return runMeshStatus(args[1:])
+	case "public-key":
+		return runMeshPublicKey(args[1:])
 	case "down":
 		return runMeshDown(args[1:])
 	case "relaytest":
@@ -58,6 +61,26 @@ func runMesh(args []string) int {
 		printMeshUsage()
 		return 2
 	}
+}
+
+func runMeshPublicKey(args []string) int {
+	if len(args) != 0 {
+		fmt.Fprintln(os.Stderr, "usage: calabi mesh public-key")
+		return 2
+	}
+	key, err := mesh.LoadOrCreateKey(defaultMeshKeyPath())
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "calabi mesh public-key:", err)
+		return 1
+	}
+	fmt.Println(key.Public().String())
+	return 0
+}
+
+func meshRegistrationProduct(params mesh.RegisterParams) mesh.RegisterParams {
+	params.ClientType, params.AppVersion = clientreg.ProductMetadata(version)
+	params.CoreVersion = version
+	return params
 }
 
 func runMeshUp(args []string) int {
@@ -188,7 +211,7 @@ func runMeshUp(args []string) int {
 		Coord:    mesh.NewCoordClient(conn),
 		Datapath: dp,
 		DNS:      dnsSink,
-		Params: mesh.RegisterParams{
+		Params: meshRegistrationProduct(mesh.RegisterParams{
 			AuthKey:              *authKey,
 			NodeKey:              priv.Public(),
 			NodePrivate:          priv,
@@ -197,7 +220,7 @@ func runMeshUp(args []string) int {
 			HostAliasRequests:    hostRequests,
 			HostAliasesSupported: &hostAliasesSupported,
 			DeviceFingerprint:    resolveFingerprint(logger),
-		},
+		}),
 		ExitNode:       *exitNode,
 		PlatformRelays: coordT.Mode == trust.Platform,
 		Logger:         logger,
@@ -827,6 +850,8 @@ Usage:
      exit node; --exit-node routes THIS node's default traffic through a peer.
   calabi mesh status
      Show the mesh status of the running local daemon (reads :7400 /v1/mesh).
+  calabi mesh public-key
+     Print this installation's public key for device registration.
   calabi mesh filetest --peer IP [--pin SHA256] [--send FILE | --inbox DIRECTORY] [--kbps 512]
      Opt-in P0 file-transfer experiment; requires a running current daemon.
      Exchanges ephemeral fingerprints manually; receive requires local confirmation.

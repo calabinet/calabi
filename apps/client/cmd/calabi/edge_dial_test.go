@@ -40,7 +40,10 @@ func signInOneShot(t *testing.T) (*session.Client, *oneShotEdge, error) {
 	t.Cleanup(edge.Close)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	cli := edge.newSession(logger, "one-shot")
+	cli, err := edge.newSession(logger, "one-shot")
+	if err != nil {
+		return nil, edge, err
+	}
 	if err := cli.Handshake(ctx); err != nil {
 		return nil, edge, err
 	}

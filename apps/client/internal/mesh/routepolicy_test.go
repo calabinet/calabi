@@ -109,6 +109,21 @@ func TestApplyRoutePolicy(t *testing.T) {
 			RoutePolicy{Accept: true, Excludes: []netip.Prefix{pfx("100.64.0.0/10")}},
 			[]string{"100.64.0.2/32"},
 		},
+		{
+			// Stand-in aliases (100.96.0.0/11) are subnet routes, not node overlay
+			// addresses: refusing subnet routes must strip both real and alias CIDRs.
+			"refuse drops stand-in alias routes in 100.96.0.0/11",
+			peerWith("100.64.0.2/32", "192.168.12.0/24", "100.96.0.0/32", "100.96.5.0/24"),
+			RoutePolicy{Accept: false},
+			[]string{"100.64.0.2/32"},
+		},
+		{
+			// Exclusions apply to stand-in alias prefixes too, while preserving the node overlay.
+			"an exclusion can drop a stand-in alias without cutting the overlay",
+			peerWith("100.64.0.2/32", "100.96.0.0/32", "100.96.5.0/24"),
+			RoutePolicy{Accept: true, Excludes: []netip.Prefix{pfx("100.96.0.0/32")}},
+			[]string{"100.64.0.2/32", "100.96.5.0/24"},
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

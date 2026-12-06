@@ -188,10 +188,10 @@ func (j *meshJoin) enroll(ctx context.Context, cur meshConfig) (meshConfig, *joi
 	if name == "" {
 		name = defaultNodeName()
 	}
-	reg, err := mesh.NewCoordClient(conn).Register(ctx, mesh.RegisterParams{
+	reg, err := mesh.NewCoordClient(conn).Register(ctx, meshRegistrationProduct(mesh.RegisterParams{
 		AuthKey: inv.Key, NodeKey: priv.Public(), NodePrivate: priv, Name: name,
 		DisableFileTransfer: daemonSocketPath() != "",
-	})
+	}))
 	if err != nil {
 		switch grpcCode(err) {
 		case codes.Unauthenticated:

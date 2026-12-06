@@ -98,6 +98,17 @@ func (s *Store) ListTunnels(ctx context.Context, t core.MeshnetID) ([]core.Tunne
 	return out, nil
 }
 
+func (s *Store) DeleteTunnel(ctx context.Context, t core.MeshnetID, nodeID int64, name string) error {
+	if _, err := s.client.MeshTunnel.Delete().Where(
+		meshtunnel.MeshnetID(int64(t)),
+		meshtunnel.NodeID(nodeID),
+		meshtunnel.Name(name),
+	).Exec(ctx); err != nil {
+		return fmt.Errorf("coord store: delete tunnel %q of node %d: %w", name, nodeID, err)
+	}
+	return nil
+}
+
 func (s *Store) DeleteTunnelsOf(ctx context.Context, nodeID int64) error {
 	if _, err := s.client.MeshTunnel.Delete().Where(meshtunnel.NodeID(nodeID)).Exec(ctx); err != nil {
 		return fmt.Errorf("coord store: delete tunnels of node %d: %w", nodeID, err)

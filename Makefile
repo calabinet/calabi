@@ -6,9 +6,10 @@ ifeq ($(OS),Windows_NT)
 EXE := .exe
 endif
 build:
-	( cd apps/calabi-edge && go build -o ../../bin/calabi-edge$(EXE) ./cmd/calabi-edge )
-	( cd apps/client      && go build -o ../../bin/calabi$(EXE)      ./cmd/calabi )
-	( cd apps/calabi-coord  && go build -o ../../bin/calabi-coord$(EXE)  ./cmd/calabi-coord )
+	( cd apps/calabi-edge  && go build -o ../../bin/calabi-edge$(EXE)  ./cmd/calabi-edge )
+	( cd apps/client       && go build -o ../../bin/calabi$(EXE)       ./cmd/calabi )
+	( cd apps/calabi-coord   && go build -o ../../bin/calabi-coord$(EXE)   ./cmd/calabi-coord )
+	( cd apps/calabi-manager && go build -o ../../bin/calabi-manager$(EXE) ./cmd/calabi-manager )
 verify:
 	bash scripts/verify-public-tree.sh
 # Rebuild the official binaries and check they are byte-for-byte what was

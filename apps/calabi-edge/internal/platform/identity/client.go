@@ -72,8 +72,10 @@ func (v *Verifier) Close() error {
 // edge stamps it on each tick so identity-svc can compute online counts
 // per org for the max_online_clients quota.
 type PresenceEntry struct {
-	ClientID int64
-	OrgID    int64
+	ClientID       int64
+	OrgID          int64
+	SessionID      string
+	DeviceVerified bool
 	// ConnEpoch is the session's monotonic per-connection epoch (edge
 	// unix-millis at session birth). identity-svc uses it to reject a
 	// stale older connection's report from overwriting a newer one's
@@ -86,9 +88,9 @@ type PresenceEntry struct {
 // live online status AND so the online-cap sweeper can count per-org.
 // Best-effort: failures are logged but not returned upward — the loop
 // retries on the next tick.
-func (v *Verifier) ReportPresence(ctx context.Context, edgeNodeID int64, edgeLabel string, entries []PresenceEntry) error {
+func (v *Verifier) ReportPresence(ctx context.Context, edgeNodeID int64, edgeLabel string, entries []PresenceEntry) ([]string, error) {
 	if v == nil || v.client == nil {
-		return fmt.Errorf("identity: not initialized")
+		return nil, fmt.Errorf("identity: not initialized")
 	}
 	cctx, cancel := context.WithTimeout(ctx, v.timeout)
 	defer cancel()
@@ -99,20 +101,24 @@ func (v *Verifier) ReportPresence(ctx context.Context, edgeNodeID int64, edgeLab
 	ids := make([]int64, 0, len(entries))
 	pcs := make([]*pb.PresenceClient, 0, len(entries))
 	for _, e := range entries {
-		ids = append(ids, e.ClientID)
+		if e.ClientID > 0 {
+			ids = append(ids, e.ClientID)
+		}
 		pcs = append(pcs, &pb.PresenceClient{
-			ClientId:  e.ClientID,
-			OrgId:     e.OrgID,
-			ConnEpoch: e.ConnEpoch,
+			ClientId:       e.ClientID,
+			OrgId:          e.OrgID,
+			ConnEpoch:      e.ConnEpoch,
+			SessionId:      e.SessionID,
+			DeviceVerified: e.DeviceVerified,
 		})
 	}
-	_, err := v.client.ReportClientPresence(cctx, &pb.ReportClientPresenceRequest{
+	resp, err := v.client.ReportClientPresence(cctx, &pb.ReportClientPresenceRequest{
 		EdgeNodeId:    edgeNodeID,
 		EdgeNodeLabel: edgeLabel,
 		ClientIds:     ids,
 		Clients:       pcs,
 	})
-	return err
+	return resp.GetCloseSessionIds(), err
 }
 
 // EdgeRegistration is the per-tick input to RegisterEdgeNode. The
@@ -250,18 +256,30 @@ func (v *Verifier) ListEdges(ctx context.Context, region string) ([]EdgeInfo, er
 // Verify implements session.TokenVerifier. Returns (tenantID, workspaceID,
 // clientID, ok). On failure ok=false and the other fields are empty.
 func (v *Verifier) Verify(token string) (string, string, string, bool) {
+	tenant, workspace, client, _, ok := v.verify(token, "")
+	return tenant, workspace, client, ok
+}
+
+// VerifyDevice resolves the key already proven on this Edge connection.
+func (v *Verifier) VerifyDevice(token, publicKey string) (string, string, string, int64, bool) {
+	return v.verify(token, publicKey)
+}
+
+func (v *Verifier) verify(token, publicKey string) (string, string, string, int64, bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), v.timeout)
 	defer cancel()
 
 	resp, err := v.client.ValidateToken(ctx, &pb.ValidateTokenRequest{
-		AccessToken: token,
+		AccessToken:     token,
+		DevicePublicKey: publicKey,
+		EdgeAdmission:   true,
 	})
 	if err != nil {
 		v.logger.Warn("identity validate failed", "err", err)
-		return "", "", "", false
+		return "", "", "", 0, false
 	}
-	if !resp.GetValid() {
-		return "", "", "", false
+	if !resp.GetValid() || (publicKey != "" && resp.GetDeviceId() <= 0) {
+		return "", "", "", 0, false
 	}
 
 	// Parse the role string identity-svc emits, e.g.
@@ -302,5 +320,5 @@ func (v *Verifier) Verify(token string) (string, string, string, bool) {
 	if workspaceID == "" {
 		workspaceID = "default"
 	}
-	return tenantID, workspaceID, clientID, true
+	return tenantID, workspaceID, clientID, resp.GetDeviceId(), true
 }

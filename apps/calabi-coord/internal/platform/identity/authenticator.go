@@ -23,6 +23,7 @@ import (
 
 	"github.com/calabinet/calabi/apps/calabi-coord/internal/core"
 	pb "github.com/calabinet/calabi/pkg/hooks-proto/hookspb"
+	meshproto "github.com/calabinet/calabi/pkg/mesh-proto"
 )
 
 // RPC is the narrow subset of pb.IdentityHooksClient calabi-coord uses. pb.IdentityHooksClient
@@ -159,12 +160,26 @@ type enrollmentChecker interface {
 // Resolve: an error or an unknown principal refuses, and the node falls back to
 // enrolling with its credential.
 func (a *Authenticator) Reauthorize(ctx context.Context, meshnet core.MeshnetID, principal string) error {
+	return a.checkEnrollment(ctx, meshnet, principal, &pb.CheckEnrollmentRequest{})
+}
+
+// AuthorizeDeviceRegistration checks the key proven by a platform device
+// before it joins. Unbound installations retain their legacy access during
+// migration. A bound and suspended device is always denied.
+func (a *Authenticator) AuthorizeDeviceRegistration(ctx context.Context, meshnet core.MeshnetID, principal string, key meshproto.NodeKey) error {
+	return a.checkEnrollment(ctx, meshnet, principal, &pb.CheckEnrollmentRequest{
+		DevicePublicKey:    key.String(),
+		AllowUnboundDevice: true,
+	})
+}
+
+func (a *Authenticator) checkEnrollment(ctx context.Context, meshnet core.MeshnetID, principal string, req *pb.CheckEnrollmentRequest) error {
 	kind, idText, _ := strings.Cut(principal, ":")
 	id, err := strconv.ParseInt(idText, 10, 64)
 	if err != nil || id <= 0 {
 		return core.ErrAuthDenied
 	}
-	req := &pb.CheckEnrollmentRequest{OrgId: int64(meshnet)}
+	req.OrgId = int64(meshnet)
 	switch kind {
 	case "user":
 		req.UserId = id

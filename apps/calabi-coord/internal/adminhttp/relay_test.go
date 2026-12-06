@@ -90,3 +90,48 @@ func TestConsoleRelayRegistrationCarriesNoGrantKey(t *testing.T) {
 		t.Fatalf("console registration returned grant_pubkey = %v", view["grant_pubkey"])
 	}
 }
+
+func TestListRelaysIncludesConfiguredDERPMapRelays(t *testing.T) {
+	c := newContractCoord()
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.RelayGrants = &core.SigningRelayGrantIssuer{Key: priv}
+	relays := core.NewMemRelayStore()
+	c.Relays = relays
+	c.DERP = core.CompositeDERP{
+		Platform: core.DERPMap{Regions: []core.DERPRegion{{
+			Code: "default",
+			Nodes: []core.DERPNode{{
+				HostName: "edge.selfhosted.example",
+				DERPPort: 3340,
+				STUNPort: 3478,
+			}},
+		}}},
+		Relays: relays,
+	}
+	h := adminhttp.New(c, core.NewNotifier(), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/admin/meshnets/1/relays", nil))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("list relays status = %d (%s)", rr.Code, rr.Body.String())
+	}
+	var body struct {
+		Relays           []map[string]any `json:"relays"`
+		ConfiguredRelays []map[string]any `json:"configured_relays"`
+		GrantPubKey      string           `json:"grant_pubkey"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(body.ConfiguredRelays) != 1 {
+		t.Fatalf("configured_relays = %+v, want 1", body.ConfiguredRelays)
+	}
+	if body.ConfiguredRelays[0]["host_name"] != "edge.selfhosted.example" || body.ConfiguredRelays[0]["region_code"] != "default" {
+		t.Fatalf("configured_relays[0] = %+v", body.ConfiguredRelays[0])
+	}
+	if body.GrantPubKey != base64.StdEncoding.EncodeToString(pub) {
+		t.Fatalf("grant_pubkey = %q, want %q", body.GrantPubKey, base64.StdEncoding.EncodeToString(pub))
+	}
+}

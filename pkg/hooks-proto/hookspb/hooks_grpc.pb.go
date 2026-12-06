@@ -50,9 +50,10 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	IdentityHooks_ValidateToken_FullMethodName      = "/calabi.v1.hooks.IdentityHooks/ValidateToken"
-	IdentityHooks_ListRelayEndpoints_FullMethodName = "/calabi.v1.hooks.IdentityHooks/ListRelayEndpoints"
-	IdentityHooks_CheckEnrollment_FullMethodName    = "/calabi.v1.hooks.IdentityHooks/CheckEnrollment"
+	IdentityHooks_ValidateToken_FullMethodName       = "/calabi.v1.hooks.IdentityHooks/ValidateToken"
+	IdentityHooks_ListRelayEndpoints_FullMethodName  = "/calabi.v1.hooks.IdentityHooks/ListRelayEndpoints"
+	IdentityHooks_CheckEnrollment_FullMethodName     = "/calabi.v1.hooks.IdentityHooks/CheckEnrollment"
+	IdentityHooks_GetDeviceMeshPolicy_FullMethodName = "/calabi.v1.hooks.IdentityHooks/GetDeviceMeshPolicy"
 )
 
 // IdentityHooksClient is the client API for IdentityHooks service.
@@ -75,6 +76,7 @@ type IdentityHooksClient interface {
 	// at enrollment. An implementation that cannot answer returns an error, and
 	// the node is refused — it can still enroll with its credential.
 	CheckEnrollment(ctx context.Context, in *CheckEnrollmentRequest, opts ...grpc.CallOption) (*CheckEnrollmentResponse, error)
+	GetDeviceMeshPolicy(ctx context.Context, in *GetDeviceMeshPolicyRequest, opts ...grpc.CallOption) (*GetDeviceMeshPolicyResponse, error)
 }
 
 type identityHooksClient struct {
@@ -115,6 +117,16 @@ func (c *identityHooksClient) CheckEnrollment(ctx context.Context, in *CheckEnro
 	return out, nil
 }
 
+func (c *identityHooksClient) GetDeviceMeshPolicy(ctx context.Context, in *GetDeviceMeshPolicyRequest, opts ...grpc.CallOption) (*GetDeviceMeshPolicyResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetDeviceMeshPolicyResponse)
+	err := c.cc.Invoke(ctx, IdentityHooks_GetDeviceMeshPolicy_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // IdentityHooksServer is the server API for IdentityHooks service.
 // All implementations must embed UnimplementedIdentityHooksServer
 // for forward compatibility.
@@ -135,6 +147,7 @@ type IdentityHooksServer interface {
 	// at enrollment. An implementation that cannot answer returns an error, and
 	// the node is refused — it can still enroll with its credential.
 	CheckEnrollment(context.Context, *CheckEnrollmentRequest) (*CheckEnrollmentResponse, error)
+	GetDeviceMeshPolicy(context.Context, *GetDeviceMeshPolicyRequest) (*GetDeviceMeshPolicyResponse, error)
 	mustEmbedUnimplementedIdentityHooksServer()
 }
 
@@ -153,6 +166,9 @@ func (UnimplementedIdentityHooksServer) ListRelayEndpoints(context.Context, *Lis
 }
 func (UnimplementedIdentityHooksServer) CheckEnrollment(context.Context, *CheckEnrollmentRequest) (*CheckEnrollmentResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CheckEnrollment not implemented")
+}
+func (UnimplementedIdentityHooksServer) GetDeviceMeshPolicy(context.Context, *GetDeviceMeshPolicyRequest) (*GetDeviceMeshPolicyResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetDeviceMeshPolicy not implemented")
 }
 func (UnimplementedIdentityHooksServer) mustEmbedUnimplementedIdentityHooksServer() {}
 func (UnimplementedIdentityHooksServer) testEmbeddedByValue()                       {}
@@ -229,6 +245,24 @@ func _IdentityHooks_CheckEnrollment_Handler(srv interface{}, ctx context.Context
 	return interceptor(ctx, in, info, handler)
 }
 
+func _IdentityHooks_GetDeviceMeshPolicy_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetDeviceMeshPolicyRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(IdentityHooksServer).GetDeviceMeshPolicy(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: IdentityHooks_GetDeviceMeshPolicy_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(IdentityHooksServer).GetDeviceMeshPolicy(ctx, req.(*GetDeviceMeshPolicyRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // IdentityHooks_ServiceDesc is the grpc.ServiceDesc for IdentityHooks service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -247,6 +281,10 @@ var IdentityHooks_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "CheckEnrollment",
 			Handler:    _IdentityHooks_CheckEnrollment_Handler,
+		},
+		{
+			MethodName: "GetDeviceMeshPolicy",
+			Handler:    _IdentityHooks_GetDeviceMeshPolicy_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

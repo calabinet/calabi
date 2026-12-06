@@ -2,13 +2,17 @@ package mobile
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"runtime"
 	"time"
 
 	"github.com/calabinet/calabi/apps/client/internal/creds"
+	"github.com/calabinet/calabi/apps/client/internal/mesh"
+	meshproto "github.com/calabinet/calabi/pkg/mesh-proto"
 )
 
 // Registration is best effort. A catalog outage must not prevent sign-in or
@@ -35,17 +39,26 @@ func (c *Core) registerCatalog(ctx context.Context) error {
 		return err
 	}
 	st := c.loadSettings()
-	body, err := json.Marshal(map[string]string{
+	payload := map[string]string{
 		"fingerprint": fp, "display_name": st.DeviceName,
 		"os_info":     runtime.GOOS + "/" + runtime.GOARCH,
 		"client_type": "mobile", "app_version": c.cfg.AppVersion,
 		"core_version": CoreVersion, "client_version": CoreVersion,
-	})
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	// Automatically prove possession of the device's stable mesh key so new or
+	// previously unbound mobile devices bind without manual admin copy-paste.
+	if cfg.DeviceAccessPublicKey == "" {
+		c.attachCatalogKeyProof(ctx, cfg.AccessToken, payload)
+	}
+
+	body, err := json.Marshal(payload)
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
 	status, response, err := c.bff(ctx, http.MethodPost, "/v1/clients/register", body, cfg.AccessToken)
 	if err != nil {
 		return err
@@ -54,7 +67,8 @@ func (c *Core) registerCatalog(ctx context.Context) error {
 		return fmt.Errorf("catalog HTTP %d", status)
 	}
 	var out struct {
-		DeviceID int64 `json:"device_id"`
+		DeviceID        int64  `json:"device_id"`
+		AccessPublicKey string `json:"access_public_key"`
 	}
 	if err := json.Unmarshal(response, &out); err != nil {
 		return err
@@ -68,11 +82,55 @@ func (c *Core) registerCatalog(ctx context.Context) error {
 		return err
 	}
 	if fresh != nil && fresh.User.ID == cfg.User.ID && fresh.ActiveOrgID == cfg.ActiveOrgID &&
-		fresh.Fingerprint == fp && fresh.AccessToken != "" && fresh.DeviceID != out.DeviceID {
-		fresh.DeviceID = out.DeviceID
-		return creds.Save(fresh)
+		fresh.Fingerprint == fp && fresh.AccessToken != "" {
+		key := out.AccessPublicKey
+		if key == "" && out.DeviceID == fresh.DeviceID {
+			key = fresh.DeviceAccessPublicKey
+		}
+		if fresh.DeviceID != out.DeviceID || fresh.DeviceAccessPublicKey != key {
+			fresh.DeviceID = out.DeviceID
+			fresh.DeviceAccessPublicKey = key
+			return creds.Save(fresh)
+		}
 	}
 	return nil
+}
+
+func (c *Core) attachCatalogKeyProof(ctx context.Context, token string, payload map[string]string) {
+	if c.cfg.StateDir == "" {
+		return
+	}
+	priv, err := mesh.LoadOrCreateKey(filepath.Join(c.cfg.StateDir, "mesh.key"))
+	if err != nil {
+		return
+	}
+	pub := priv.Public()
+	if pub.IsZero() {
+		return
+	}
+	status, raw, err := c.bff(ctx, http.MethodPost, "/v1/clients/register/challenge", nil, token)
+	if err != nil || status != http.StatusOK {
+		return
+	}
+	var chResp struct {
+		ChallengeID string `json:"challenge_id"`
+		Challenge   string `json:"challenge"`
+	}
+	if err := json.Unmarshal(raw, &chResp); err != nil || chResp.ChallengeID == "" || chResp.Challenge == "" {
+		return
+	}
+	chBytes, err := base64.StdEncoding.DecodeString(chResp.Challenge)
+	if err != nil {
+		return
+	}
+	ch, err := meshproto.ParseClientAccessChallenge(chBytes)
+	if err != nil {
+		return
+	}
+	proof := meshproto.SealClientAccessProof(ch, pub, [meshproto.KeyLen]byte(priv))
+	payload["challenge_id"] = chResp.ChallengeID
+	payload["access_public_key"] = pub.String()
+	payload["access_key_proof"] = base64.StdEncoding.EncodeToString(proof)
 }
 
 func (c *Core) catalogFingerprint() string {

@@ -534,6 +534,8 @@ message PresenceClient {
   // can't. 0 = legacy edge that didn't supply it; the server then
   // falls back to last-writer-wins for that report (pre-guard behavior).
   int64 conn_epoch = 3;
+  string session_id = 4;
+  bool device_verified = 5;
 }
 
 // [mirrored from proto/calabi/v1/control_plane/tunnel.proto]
@@ -626,6 +628,7 @@ message ReportClientPresenceResponse {
   // upserted_count is the number of rows touched. Diagnostic only;
   // callers do not need to inspect it.
   int32 upserted_count = 1;
+  repeated string close_session_ids = 2;
 }
 
 // [mirrored from proto/calabi/v1/control_plane/tunnel.proto]
@@ -816,6 +819,8 @@ message ValidateTokenRequest {
   // valid=false unless the token's org matches — a BYOI edge may only
   // authenticate its own org's clients.
   int64  caller_org_id = 2;
+  string device_public_key = 3;
+  bool edge_admission = 4;
 }
 
 // [mirrored from proto/calabi/v1/control_plane/identity.proto]
@@ -826,4 +831,5 @@ message ValidateTokenResponse {
   google.protobuf.Timestamp expires_at = 4;
   repeated string roles  = 5;     // org_id:role pairs, e.g. "1:owner"
   ErrorDetail error      = 6;     // populated when valid=false
+  int64  device_id   = 7;
 }

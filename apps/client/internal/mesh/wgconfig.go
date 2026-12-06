@@ -344,13 +344,15 @@ func applyRoutePolicy(cfg WGConfig, rp RoutePolicy) (WGConfig, []RefusedRoute) {
 	if rp.Accept && len(rp.Excludes) == 0 {
 		return cfg, nil // nothing to do — the common case, no allocation
 	}
-	overlay := netip.MustParsePrefix(meshOverlayCIDR)
+	// Only node overlay addresses (100.64.0.0/11) are exempt; stand-in subnet
+	// aliases (100.96.0.0/11) are subnet routes and must follow Accept/Excludes.
+	nodePool := netip.MustParsePrefix(meshNodePoolCIDR)
 	var refused []RefusedRoute
 	peers := make([]WGPeer, 0, len(cfg.Peers))
 	for _, p := range cfg.Peers {
 		kept := make([]netip.Prefix, 0, len(p.AllowedIPs))
 		for _, aip := range p.AllowedIPs {
-			if overlay.Contains(aip.Addr()) || isDefaultRoute(aip) {
+			if nodePool.Contains(aip.Addr()) || isDefaultRoute(aip) {
 				kept = append(kept, aip)
 				continue
 			}

@@ -135,6 +135,11 @@ func toProtoPeer(n *core.Node) *meshpb.Peer {
 	for _, r := range core.PublishedRoutes(n) {
 		p.AllowedIps = append(p.AllowedIps, r.String())
 	}
+	for _, ra := range core.ActiveRouteAliases(n) {
+		p.SubnetAliases = append(p.SubnetAliases, &meshpb.SubnetAlias{
+			Alias: ra.Alias.String(), Real: ra.Real.String(),
+		})
+	}
 	for _, ep := range n.Endpoints {
 		p.Endpoints = append(p.Endpoints, ep.String())
 	}

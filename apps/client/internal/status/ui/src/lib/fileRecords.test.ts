@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fileRecords, fileRecordMatches, fileRequests, fileJobState, fileJobSummary } from "./fileRecords.ts";
+import { fileRecords, fileRecordMatches, fileRequests, fileJobState, fileJobSummary, fileRecordDisplayTime, formatFileTimestamp } from "./fileRecords.ts";
 
 test("outgoing batches retain every source name and show aggregate bytes after advancing", () => {
   const sources = [{ id: "a", name: "first.jpg", size: 100 }, { id: "b", name: "same.jpg", size: 200 }, { id: "c", name: "same.jpg", size: 300 }];
@@ -78,4 +78,18 @@ test("records and requests sort newest first without reacting to progress", () =
   assert.deepEqual(fileRecords(input).map(row => row.key), ["out/z", "in/mac/middle", "out/a"]);
   oldJob.progress.transfer.offset = 999;
   assert.equal(fileRecords(input)[0].key, "out/z");
+});
+
+test("display timestamp prefers completed_unix_ms for received files and formats in viewer local time", () => {
+  const incoming = received("done", "completed");
+  const withCreated = { key: "in/1", direction: "incoming" as const, received: { ...incoming, transfer: { ...incoming.transfer, created_unix_ms: 1_700_000_000_000 } } };
+  const withCompleted = { key: "in/2", direction: "incoming" as const, received: { ...incoming, transfer: { ...incoming.transfer, created_unix_ms: 1_700_000_000_000, completed_unix_ms: 1_700_000_060_000 } } };
+  assert.equal(fileRecordDisplayTime(withCreated), 1_700_000_000_000);
+  assert.equal(fileRecordDisplayTime(withCompleted), 1_700_000_060_000);
+  assert.equal(formatFileTimestamp(0), null);
+  const sample = new Date(2026, 11, 1, 9, 5, 7);
+  const sameYear = formatFileTimestamp(sample.getTime(), new Date(2026, 11, 2));
+  assert.deepEqual(sameYear, { short: "12-01 09:05", full: "2026-12-01 09:05:07" });
+  const prevYear = formatFileTimestamp(sample.getTime(), new Date(2027, 0, 2));
+  assert.deepEqual(prevYear, { short: "2026-12-01 09:05", full: "2026-12-01 09:05:07" });
 });

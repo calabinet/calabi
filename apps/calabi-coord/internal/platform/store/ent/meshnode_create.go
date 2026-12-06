@@ -284,6 +284,48 @@ func (mnc *MeshNodeCreate) SetNillableOs(s *string) *MeshNodeCreate {
 	return mnc
 }
 
+// SetClientType sets the "client_type" field.
+func (mnc *MeshNodeCreate) SetClientType(s string) *MeshNodeCreate {
+	mnc.mutation.SetClientType(s)
+	return mnc
+}
+
+// SetNillableClientType sets the "client_type" field if the given value is not nil.
+func (mnc *MeshNodeCreate) SetNillableClientType(s *string) *MeshNodeCreate {
+	if s != nil {
+		mnc.SetClientType(*s)
+	}
+	return mnc
+}
+
+// SetAppVersion sets the "app_version" field.
+func (mnc *MeshNodeCreate) SetAppVersion(s string) *MeshNodeCreate {
+	mnc.mutation.SetAppVersion(s)
+	return mnc
+}
+
+// SetNillableAppVersion sets the "app_version" field if the given value is not nil.
+func (mnc *MeshNodeCreate) SetNillableAppVersion(s *string) *MeshNodeCreate {
+	if s != nil {
+		mnc.SetAppVersion(*s)
+	}
+	return mnc
+}
+
+// SetCoreVersion sets the "core_version" field.
+func (mnc *MeshNodeCreate) SetCoreVersion(s string) *MeshNodeCreate {
+	mnc.mutation.SetCoreVersion(s)
+	return mnc
+}
+
+// SetNillableCoreVersion sets the "core_version" field if the given value is not nil.
+func (mnc *MeshNodeCreate) SetNillableCoreVersion(s *string) *MeshNodeCreate {
+	if s != nil {
+		mnc.SetCoreVersion(*s)
+	}
+	return mnc
+}
+
 // SetBlockIncoming sets the "block_incoming" field.
 func (mnc *MeshNodeCreate) SetBlockIncoming(b bool) *MeshNodeCreate {
 	mnc.mutation.SetBlockIncoming(b)
@@ -364,6 +406,20 @@ func (mnc *MeshNodeCreate) SetApproved(b bool) *MeshNodeCreate {
 func (mnc *MeshNodeCreate) SetNillableApproved(b *bool) *MeshNodeCreate {
 	if b != nil {
 		mnc.SetApproved(*b)
+	}
+	return mnc
+}
+
+// SetMeshDisabled sets the "mesh_disabled" field.
+func (mnc *MeshNodeCreate) SetMeshDisabled(b bool) *MeshNodeCreate {
+	mnc.mutation.SetMeshDisabled(b)
+	return mnc
+}
+
+// SetNillableMeshDisabled sets the "mesh_disabled" field if the given value is not nil.
+func (mnc *MeshNodeCreate) SetNillableMeshDisabled(b *bool) *MeshNodeCreate {
+	if b != nil {
+		mnc.SetMeshDisabled(*b)
 	}
 	return mnc
 }
@@ -545,6 +601,18 @@ func (mnc *MeshNodeCreate) defaults() {
 		v := meshnode.DefaultOs
 		mnc.mutation.SetOs(v)
 	}
+	if _, ok := mnc.mutation.ClientType(); !ok {
+		v := meshnode.DefaultClientType
+		mnc.mutation.SetClientType(v)
+	}
+	if _, ok := mnc.mutation.AppVersion(); !ok {
+		v := meshnode.DefaultAppVersion
+		mnc.mutation.SetAppVersion(v)
+	}
+	if _, ok := mnc.mutation.CoreVersion(); !ok {
+		v := meshnode.DefaultCoreVersion
+		mnc.mutation.SetCoreVersion(v)
+	}
 	if _, ok := mnc.mutation.TagsPinned(); !ok {
 		v := meshnode.DefaultTagsPinned
 		mnc.mutation.SetTagsPinned(v)
@@ -564,6 +632,10 @@ func (mnc *MeshNodeCreate) defaults() {
 	if _, ok := mnc.mutation.Approved(); !ok {
 		v := meshnode.DefaultApproved
 		mnc.mutation.SetApproved(v)
+	}
+	if _, ok := mnc.mutation.MeshDisabled(); !ok {
+		v := meshnode.DefaultMeshDisabled
+		mnc.mutation.SetMeshDisabled(v)
 	}
 	if _, ok := mnc.mutation.Disabled(); !ok {
 		v := meshnode.DefaultDisabled
@@ -654,6 +726,15 @@ func (mnc *MeshNodeCreate) check() error {
 	if _, ok := mnc.mutation.Os(); !ok {
 		return &ValidationError{Name: "os", err: errors.New(`ent: missing required field "MeshNode.os"`)}
 	}
+	if _, ok := mnc.mutation.ClientType(); !ok {
+		return &ValidationError{Name: "client_type", err: errors.New(`ent: missing required field "MeshNode.client_type"`)}
+	}
+	if _, ok := mnc.mutation.AppVersion(); !ok {
+		return &ValidationError{Name: "app_version", err: errors.New(`ent: missing required field "MeshNode.app_version"`)}
+	}
+	if _, ok := mnc.mutation.CoreVersion(); !ok {
+		return &ValidationError{Name: "core_version", err: errors.New(`ent: missing required field "MeshNode.core_version"`)}
+	}
 	if _, ok := mnc.mutation.TagsPinned(); !ok {
 		return &ValidationError{Name: "tags_pinned", err: errors.New(`ent: missing required field "MeshNode.tags_pinned"`)}
 	}
@@ -668,6 +749,9 @@ func (mnc *MeshNodeCreate) check() error {
 	}
 	if _, ok := mnc.mutation.Approved(); !ok {
 		return &ValidationError{Name: "approved", err: errors.New(`ent: missing required field "MeshNode.approved"`)}
+	}
+	if _, ok := mnc.mutation.MeshDisabled(); !ok {
+		return &ValidationError{Name: "mesh_disabled", err: errors.New(`ent: missing required field "MeshNode.mesh_disabled"`)}
 	}
 	if _, ok := mnc.mutation.Disabled(); !ok {
 		return &ValidationError{Name: "disabled", err: errors.New(`ent: missing required field "MeshNode.disabled"`)}
@@ -790,6 +874,18 @@ func (mnc *MeshNodeCreate) createSpec() (*MeshNode, *sqlgraph.CreateSpec) {
 		_spec.SetField(meshnode.FieldOs, field.TypeString, value)
 		_node.Os = value
 	}
+	if value, ok := mnc.mutation.ClientType(); ok {
+		_spec.SetField(meshnode.FieldClientType, field.TypeString, value)
+		_node.ClientType = value
+	}
+	if value, ok := mnc.mutation.AppVersion(); ok {
+		_spec.SetField(meshnode.FieldAppVersion, field.TypeString, value)
+		_node.AppVersion = value
+	}
+	if value, ok := mnc.mutation.CoreVersion(); ok {
+		_spec.SetField(meshnode.FieldCoreVersion, field.TypeString, value)
+		_node.CoreVersion = value
+	}
 	if value, ok := mnc.mutation.BlockIncoming(); ok {
 		_spec.SetField(meshnode.FieldBlockIncoming, field.TypeBool, value)
 		_node.BlockIncoming = &value
@@ -813,6 +909,10 @@ func (mnc *MeshNodeCreate) createSpec() (*MeshNode, *sqlgraph.CreateSpec) {
 	if value, ok := mnc.mutation.Approved(); ok {
 		_spec.SetField(meshnode.FieldApproved, field.TypeBool, value)
 		_node.Approved = value
+	}
+	if value, ok := mnc.mutation.MeshDisabled(); ok {
+		_spec.SetField(meshnode.FieldMeshDisabled, field.TypeBool, value)
+		_node.MeshDisabled = value
 	}
 	if value, ok := mnc.mutation.Disabled(); ok {
 		_spec.SetField(meshnode.FieldDisabled, field.TypeBool, value)

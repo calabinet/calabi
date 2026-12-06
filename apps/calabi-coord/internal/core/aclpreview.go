@@ -3,7 +3,9 @@ package core
 import (
 	"context"
 	"fmt"
+	"net/netip"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -257,8 +259,31 @@ func policyDocument(p PolicyStore) (*ACLPolicy, error) {
 	return nil, fmt.Errorf("core: cannot tell which ACL document %T enforces", p)
 }
 
-func findNodeByName(nodes []*Node, name string) *Node {
-	name = NormalizeNodeName(name)
+func findNodeByName(nodes []*Node, raw string) *Node {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil
+	}
+	// Exact device:<id> selector (unambiguous even when multiple devices share a name).
+	if strings.HasPrefix(strings.ToLower(trimmed), "device:") {
+		if id, err := strconv.ParseInt(strings.TrimSpace(trimmed[len("device:"):]), 10, 64); err == nil && id > 0 {
+			for _, n := range nodes {
+				if n.ID == id {
+					return n
+				}
+			}
+			return nil
+		}
+	}
+	// Exact overlay IP match (e.g. "100.64.0.5").
+	if addr, err := netip.ParseAddr(trimmed); err == nil {
+		for _, n := range nodes {
+			if n.Overlay.IsValid() && n.Overlay == addr {
+				return n
+			}
+		}
+	}
+	name := NormalizeNodeName(trimmed)
 	for _, n := range nodes {
 		if NormalizeNodeName(n.Name) == name {
 			return n

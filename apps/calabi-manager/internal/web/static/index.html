@@ -1,0 +1,1001 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Calabi Manager</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div id="toast-region" class="toast-region" aria-live="polite"></div>
+
+  <!-- Auth / Setup / Loading views -->
+  <div id="auth-shell" class="auth-shell">
+    <div class="auth-corner-tools">
+      <button type="button" id="auth-theme-toggle" class="btn btn-ghost btn-sm"></button>
+      <button type="button" id="auth-lang-toggle" class="btn btn-ghost btn-sm">EN</button>
+    </div>
+
+    <section id="view-loading" class="center-card">
+      <div class="auth-brand">
+        <svg class="brand-logo" viewBox="0 0 32 32" width="28" height="28" aria-hidden="true">
+          <defs><linearGradient id="calabiLogoGradLoad" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="var(--c-logo-a)"/><stop offset="100%" stop-color="var(--c-logo-b)"/></linearGradient></defs>
+          <rect width="32" height="32" rx="7" fill="var(--c-logo-tile)" stroke="rgba(255,255,255,0.12)"/>
+          <path d="M9 10c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2v3h-3v-2H12v10h8v-2h3v3c0 1.1-.9 2-2 2H11c-1.1 0-2-.9-2-2V10z" fill="url(#calabiLogoGradLoad)"/>
+          <circle cx="22" cy="16" r="4" fill="var(--c-logo-node)" opacity="0.4"/>
+          <circle cx="22" cy="16" r="2.1" fill="var(--c-logo-core)"/>
+        </svg>
+        <div class="brand-wording">
+          <span class="brand-wordmark">cala<span class="brand-wordmark-accent">b</span>i</span>
+          <span class="brand-tag">Manager</span>
+        </div>
+      </div>
+      <p id="loading-text" class="muted"></p>
+    </section>
+
+    <section id="view-setup" class="center-card hidden">
+      <div class="auth-brand">
+        <svg class="brand-logo" viewBox="0 0 32 32" width="28" height="28" aria-hidden="true">
+          <defs><linearGradient id="calabiLogoGradSetup" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="var(--c-logo-a)"/><stop offset="100%" stop-color="var(--c-logo-b)"/></linearGradient></defs>
+          <rect width="32" height="32" rx="7" fill="var(--c-logo-tile)" stroke="rgba(255,255,255,0.12)"/>
+          <path d="M9 10c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2v3h-3v-2H12v10h8v-2h3v3c0 1.1-.9 2-2 2H11c-1.1 0-2-.9-2-2V10z" fill="url(#calabiLogoGradSetup)"/>
+          <circle cx="22" cy="16" r="4" fill="var(--c-logo-node)" opacity="0.4"/>
+          <circle cx="22" cy="16" r="2.1" fill="var(--c-logo-core)"/>
+        </svg>
+        <div class="brand-wording">
+          <span class="brand-wordmark">cala<span class="brand-wordmark-accent">b</span>i</span>
+          <span class="brand-tag">Manager</span>
+        </div>
+      </div>
+      <h1 id="setup-title"></h1>
+      <p id="setup-desc" class="muted"></p>
+      <pre class="code-block"><code>docker compose exec manager calabi-manager init-admin</code></pre>
+      <p id="setup-local-hint" class="muted small"></p>
+      <pre class="code-block"><code>./calabi-manager init-admin</code></pre>
+      <div class="card-actions">
+        <button type="button" id="recheck-init-btn" class="btn btn-primary"></button>
+      </div>
+    </section>
+
+    <section id="view-login" class="center-card hidden">
+      <div class="auth-brand">
+        <svg class="brand-logo" viewBox="0 0 32 32" width="28" height="28" aria-hidden="true">
+          <defs><linearGradient id="calabiLogoGradLogin" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="var(--c-logo-a)"/><stop offset="100%" stop-color="var(--c-logo-b)"/></linearGradient></defs>
+          <rect width="32" height="32" rx="7" fill="var(--c-logo-tile)" stroke="rgba(255,255,255,0.12)"/>
+          <path d="M9 10c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2v3h-3v-2H12v10h8v-2h3v3c0 1.1-.9 2-2 2H11c-1.1 0-2-.9-2-2V10z" fill="url(#calabiLogoGradLogin)"/>
+          <circle cx="22" cy="16" r="4" fill="var(--c-logo-node)" opacity="0.4"/>
+          <circle cx="22" cy="16" r="2.1" fill="var(--c-logo-core)"/>
+        </svg>
+        <div class="brand-wording">
+          <span class="brand-wordmark">cala<span class="brand-wordmark-accent">b</span>i</span>
+          <span class="brand-tag">Manager</span>
+        </div>
+      </div>
+      <h1 id="login-title"></h1>
+      <p id="login-desc" class="muted"></p>
+      <form id="login-form" class="form-stack" autocomplete="on">
+        <label class="field">
+          <span id="login-user-label"></span>
+          <input id="login-username" name="username" type="text" value="admin" autocomplete="username" required>
+        </label>
+        <label class="field">
+          <span id="login-pass-label"></span>
+          <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+        </label>
+        <div id="login-error" class="alert alert-danger hidden" role="alert"></div>
+        <button type="submit" id="login-submit" class="btn btn-primary btn-block"></button>
+      </form>
+    </section>
+  </div>
+
+  <!-- Dashboard: Inset Sheet Workbench -->
+  <div id="view-dashboard" class="calabi-shell hidden">
+    <div id="side-backdrop" class="side-backdrop"></div>
+
+    <aside id="calabi-side" class="calabi-side" aria-label="Primary navigation">
+      <div class="calabi-brand">
+        <svg class="brand-logo" viewBox="0 0 32 32" width="28" height="28" aria-hidden="true">
+          <defs><linearGradient id="calabiLogoGradSide" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="var(--c-logo-a)"/><stop offset="100%" stop-color="var(--c-logo-b)"/></linearGradient></defs>
+          <rect width="32" height="32" rx="7" fill="var(--c-logo-tile)" stroke="rgba(255,255,255,0.12)"/>
+          <path d="M9 10c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2v3h-3v-2H12v10h8v-2h3v3c0 1.1-.9 2-2 2H11c-1.1 0-2-.9-2-2V10z" fill="url(#calabiLogoGradSide)"/>
+          <circle cx="22" cy="16" r="4" fill="var(--c-logo-node)" opacity="0.4"/>
+          <circle cx="22" cy="16" r="2.1" fill="var(--c-logo-core)"/>
+        </svg>
+        <div class="brand-wording">
+          <span class="brand-wordmark">cala<span class="brand-wordmark-accent">b</span>i</span>
+          <span class="brand-tag">Manager</span>
+        </div>
+      </div>
+
+      <div class="calabi-scope" id="scope-pill">
+        <span class="scope-dot" aria-hidden="true"></span>
+        <div class="scope-text side-hide-collapsed">
+          <div class="scope-name" id="meshnet-badge">Self-hosted</div>
+          <div class="scope-addr" id="scope-addr"></div>
+        </div>
+      </div>
+
+      <nav class="calabi-nav" role="navigation">
+        <button type="button" class="side-item" data-page="mesh" id="nav-mesh">
+          <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.5 6h7M6 8.5v7M18 8.5v7M8.5 18h7M8 8l8 8"/></svg></span>
+          <span class="nav-label" id="nav-label-mesh"></span>
+          <span class="nav-pill nav-pill-warn hidden" id="nav-badge-mesh"></span>
+        </button>
+
+        <button type="button" class="side-item" data-page="endpoints" id="nav-endpoints">
+          <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16"/><path d="M12 4a8 8 0 0 1 8 8 8 8 0 0 1-8 8 8 8 0 0 1-8-8 8 8 0 0 1 8-8z"/><path d="M12 4c2.2 2.4 3.5 5.1 3.5 8s-1.3 5.6-3.5 8c-2.2-2.4-3.5-5.1-3.5-8s1.3-5.6 3.5-8z"/></svg></span>
+          <span class="nav-label" id="nav-label-endpoints"></span>
+          <span class="nav-pill nav-pill-muted hidden" id="nav-badge-endpoints"></span>
+        </button>
+
+        <button type="button" class="side-item active" data-page="devices" id="nav-devices">
+          <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></span>
+          <span class="nav-label" id="nav-label-devices"></span>
+          <span class="nav-pill nav-pill-warn hidden" id="nav-badge-devices"></span>
+        </button>
+
+        <button type="button" class="side-item" data-page="invites" id="nav-invites">
+          <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg></span>
+          <span class="nav-label" id="nav-label-invites"></span>
+        </button>
+      </nav>
+
+      <div class="calabi-side-foot">
+        <div class="user-menu-wrap" id="user-menu-wrap">
+          <button type="button" id="user-menu-trigger" class="calabi-me" aria-haspopup="menu" aria-expanded="false">
+            <span class="me-avatar" id="user-avatar" aria-hidden="true">A</span>
+            <span class="me-name side-hide-collapsed" id="user-pill">admin</span>
+            <span class="me-ellipsis side-hide-collapsed" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
+            </span>
+          </button>
+
+          <div id="user-menu-popover" class="user-menu-popover hidden" role="menu" aria-labelledby="user-menu-trigger">
+            <div class="user-menu-caption" id="user-menu-caption">admin</div>
+            <div class="user-menu-divider" role="separator"></div>
+
+            <button type="button" class="user-menu-item" id="um-account" role="menuitem">
+              <span class="um-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span>
+              <span class="um-label" id="um-account-label"></span>
+            </button>
+
+            <div class="user-menu-divider" role="separator"></div>
+
+            <div class="user-menu-sub-wrap" id="um-theme-wrap">
+              <button type="button" class="user-menu-item" id="um-theme-trigger" aria-haspopup="menu" aria-expanded="false">
+                <span class="um-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg></span>
+                <span class="um-label" id="um-theme-label"></span>
+                <span class="um-value" id="um-theme-current"></span>
+                <span class="um-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg></span>
+              </button>
+              <div class="user-menu-submenu" id="um-theme-submenu" role="menu">
+                <button type="button" class="user-menu-pick" data-theme-choice="system" id="um-theme-system" role="menuitemradio">
+                  <span class="um-check" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span>
+                  <span id="um-theme-system-label"></span>
+                </button>
+                <button type="button" class="user-menu-pick" data-theme-choice="light" id="um-theme-light" role="menuitemradio">
+                  <span class="um-check" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span>
+                  <span id="um-theme-light-label"></span>
+                </button>
+                <button type="button" class="user-menu-pick" data-theme-choice="dark" id="um-theme-dark" role="menuitemradio">
+                  <span class="um-check" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span>
+                  <span id="um-theme-dark-label"></span>
+                </button>
+              </div>
+            </div>
+
+            <div class="user-menu-sub-wrap" id="um-lang-wrap">
+              <button type="button" class="user-menu-item" id="um-lang-trigger" aria-haspopup="menu" aria-expanded="false">
+                <span class="um-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg></span>
+                <span class="um-label" id="um-lang-label"></span>
+                <span class="um-value" id="um-lang-current"></span>
+                <span class="um-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg></span>
+              </button>
+              <div class="user-menu-submenu" id="um-lang-submenu" role="menu">
+                <button type="button" class="user-menu-pick" data-lang-choice="zh" id="um-lang-zh" role="menuitemradio">
+                  <span class="um-check" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span>
+                  <span>简体中文</span>
+                </button>
+                <button type="button" class="user-menu-pick" data-lang-choice="en" id="um-lang-en" role="menuitemradio">
+                  <span class="um-check" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span>
+                  <span>English</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="user-menu-divider" role="separator"></div>
+
+            <button type="button" class="user-menu-item user-menu-danger" id="logout-btn" role="menuitem">
+              <span class="um-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg></span>
+              <span class="um-label" id="um-logout-label"></span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <div class="calabi-sheet-wrap">
+      <div class="calabi-sheet calabi-sheet-main">
+        <header class="calabi-crumb">
+          <div class="crumb-left">
+            <button type="button" id="mobile-menu-btn" class="crumb-icon-btn crumb-mobile-btn" aria-label="Menu">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+            </button>
+            <button type="button" id="collapse-side-btn" class="crumb-icon-btn crumb-collapse-btn" aria-label="Toggle sidebar">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
+            </button>
+            <div class="crumb-path">
+              <span id="crumb-scope"></span>
+              <span class="crumb-sep">/</span>
+              <span class="crumb-current" id="crumb-page"></span>
+              <span class="crumb-sep hidden" id="crumb-sub-sep">/</span>
+              <span class="crumb-current hidden" id="crumb-sub"></span>
+            </div>
+          </div>
+          <div class="crumb-right">
+            <button type="button" id="refresh-btn" class="btn btn-ghost btn-sm"></button>
+          </div>
+        </header>
+
+        <main class="calabi-content">
+          <div id="error-banner" class="alert alert-danger hidden" role="alert"></div>
+
+          <!-- ==================== PAGE: MESH ==================== -->
+          <section id="page-mesh" class="page-pane hidden">
+            <div class="calabi-page-header">
+              <div class="calabi-page-header-text">
+                <h1 id="mesh-title"></h1>
+                <p id="mesh-subtitle"></p>
+              </div>
+              <div class="calabi-page-header-extra">
+                <button type="button" id="mesh-devices-shortcut" class="btn btn-ghost"></button>
+              </div>
+            </div>
+
+            <nav class="mesh-subtabs" role="tablist" aria-label="Mesh sections">
+              <button type="button" class="mesh-subtab active" data-meshtab="overview" id="mtab-overview"></button>
+              <button type="button" class="mesh-subtab" data-meshtab="routes" id="mtab-routes"></button>
+              <button type="button" class="mesh-subtab" data-meshtab="services" id="mtab-services"></button>
+              <button type="button" class="mesh-subtab" data-meshtab="settings" id="mtab-settings"></button>
+            </nav>
+
+            <!-- MESH SUBTAB: Network overview (aligned with web/console
+                 pages/mesh/NetworkOverview.tsx; pending items live in the
+                 persistent right rail, so this pane has no pending card) -->
+            <div id="mpane-overview" class="mesh-pane mo">
+              <div id="mo-stats" class="mo-stats"></div>
+              <div id="mo-attn" class="ov-card mo-attn hidden">
+                <div class="mo-attn-head" id="mo-attn-title"></div>
+                <div id="mo-attn-list"></div>
+              </div>
+              <div class="mo-main-head">
+                <h2 id="mo-whats-here" class="mo-title"></h2>
+                <div class="mo-tools">
+                  <label class="mo-switch">
+                    <input type="checkbox" id="mo-online-only">
+                    <span id="mo-online-only-label"></span>
+                  </label>
+                  <input type="search" id="mo-search" class="search-input" autocomplete="off">
+                  <span id="mo-matched" class="muted small hidden"></span>
+                </div>
+              </div>
+              <div id="mo-empty" class="empty-state hidden"></div>
+              <div id="mo-well" class="mo-well hidden">
+                <div id="mo-offering-title" class="mo-sub"></div>
+                <div id="mo-cards" class="mo-cards"></div>
+                <div id="mo-others-title" class="mo-sub"></div>
+                <div id="mo-tiles" class="mo-tiles"></div>
+                <button type="button" id="mo-show-all" class="link-action mo-show-all hidden"></button>
+              </div>
+            </div>
+
+            <!-- MESH SUBTAB: Subnets -->
+            <div id="mpane-routes" class="mesh-pane hidden">
+              <div id="subnet-alias-usage-banner" class="banner banner-info hidden"></div>
+
+              <div id="subnet-dev-filter-banner" class="banner banner-info banner-row hidden">
+                <span id="subnet-dev-filter-text"></span>
+                <button type="button" id="subnet-clear-dev-btn" class="btn btn-ghost btn-sm"></button>
+              </div>
+
+              <div id="policy-banner" class="banner hidden"></div>
+
+              <div class="toolbar">
+                <div class="filter-group" role="group" aria-label="Subnet approval filter">
+                  <button type="button" class="filter-btn route-filter-btn active" data-filter="all" id="filter-all"></button>
+                  <button type="button" class="filter-btn route-filter-btn" data-filter="pending" id="filter-pending"></button>
+                  <button type="button" class="filter-btn route-filter-btn" data-filter="approved" id="filter-approved"></button>
+                </div>
+                <input type="search" id="search-input" class="search-input" autocomplete="off">
+              </div>
+
+              <section class="panel">
+                <div class="panel-header">
+                  <div>
+                    <h2 id="subnets-title"></h2>
+                    <p id="subnets-subtitle" class="muted small"></p>
+                  </div>
+                </div>
+                <div class="table-wrap">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th id="th-subnet-cidr"></th>
+                        <th id="th-subnet-device"></th>
+                        <th id="th-subnet-aliases"></th>
+                        <th id="th-subnet-status"></th>
+                        <th id="th-subnet-action" class="col-action"></th>
+                      </tr>
+                    </thead>
+                    <tbody id="subnets-tbody"></tbody>
+                  </table>
+                </div>
+                <div id="subnets-empty" class="empty-state hidden"></div>
+              </section>
+            </div>
+
+            <!-- MESH SUBTAB: Services -->
+            <div id="mpane-services" class="mesh-pane hidden">
+              <p id="svc-list-intro" class="muted small mesh-tab-intro"></p>
+
+              <div class="toolbar">
+                <div class="toolbar-group">
+                  <input type="search" id="svc-search-input" class="search-input" autocomplete="off">
+                  <select id="svc-device-filter" class="select-compact" aria-label="Filter by device"></select>
+                  <select id="svc-status-filter" class="select-compact" aria-label="Filter by status">
+                    <option value="all" id="svc-status-all"></option>
+                    <option value="pending" id="svc-status-pending"></option>
+                    <option value="confirmed" id="svc-status-confirmed"></option>
+                    <option value="console" id="svc-status-console"></option>
+                  </select>
+                </div>
+                <div class="toolbar-group">
+                  <button type="button" id="svc-open-modal-btn" class="btn btn-primary"></button>
+                </div>
+              </div>
+
+              <section class="panel">
+                <div class="panel-header">
+                  <div>
+                    <h2 id="services-title"></h2>
+                    <p id="services-subtitle" class="muted small"></p>
+                  </div>
+                </div>
+                <div class="table-wrap">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th id="th-svc-device"></th>
+                        <th id="th-svc-name"></th>
+                        <th id="th-svc-addr"></th>
+                        <th id="th-svc-target"></th>
+                        <th id="th-svc-reach"></th>
+                        <th id="th-svc-status"></th>
+                        <th id="th-svc-note"></th>
+                        <th id="th-svc-action" class="col-action"></th>
+                      </tr>
+                    </thead>
+                    <tbody id="services-tbody"></tbody>
+                  </table>
+                </div>
+                <div id="services-empty" class="empty-state hidden"></div>
+              </section>
+            </div>
+
+            <!-- MESH SUBTAB: Mesh Settings -->
+            <div id="mpane-settings" class="mesh-pane hidden">
+              <section class="panel">
+                <div class="panel-header">
+                  <div>
+                    <h2 id="settings-title"></h2>
+                    <p id="settings-subtitle" class="muted small"></p>
+                  </div>
+                </div>
+                <div class="panel-body">
+                  <form id="settings-form" class="settings-list">
+                    <label class="switch-row">
+                      <input type="checkbox" id="setting-require-device">
+                      <div>
+                        <div class="switch-title" id="setting-require-device-title"></div>
+                        <div class="muted small" id="setting-require-device-desc"></div>
+                      </div>
+                    </label>
+
+                    <label class="switch-row">
+                      <input type="checkbox" id="setting-auto-subnets">
+                      <div>
+                        <div class="switch-title" id="setting-auto-subnets-title"></div>
+                        <div class="muted small" id="setting-auto-subnets-desc"></div>
+                      </div>
+                    </label>
+
+                    <label class="field setting-budget-field">
+                      <span id="setting-alias-budget-label"></span>
+                      <input type="number" id="setting-alias-budget" min="0" max="1048576" step="1">
+                      <span class="muted small" id="setting-alias-budget-desc"></span>
+                    </label>
+
+                    <div class="banner" id="settings-managed-note"></div>
+
+                    <div class="card-actions">
+                      <button type="submit" id="settings-save-btn" class="btn btn-primary"></button>
+                    </div>
+                  </form>
+                </div>
+              </section>
+            </div>
+          </section>
+
+          <!-- ==================== PAGE: ENDPOINTS ==================== -->
+          <section id="page-endpoints" class="page-pane hidden">
+            <div class="calabi-page-header">
+              <div class="calabi-page-header-text">
+                <h1 id="ep-title"></h1>
+                <p id="ep-subtitle"></p>
+              </div>
+              <div class="calabi-page-header-extra">
+                <button type="button" id="ep-guide-btn" class="btn btn-primary"></button>
+              </div>
+            </div>
+
+            <nav class="mesh-subtabs" role="tablist" aria-label="Endpoint sections">
+              <button type="button" class="mesh-subtab ep-subtab active" data-eptab="list" id="eptab-list"></button>
+              <button type="button" class="mesh-subtab ep-subtab" data-eptab="settings" id="eptab-settings"></button>
+            </nav>
+
+            <!-- ENDPOINTS SUBTAB: List -->
+            <div id="eppane-list" class="ep-pane">
+              <div id="ep-disabled-banner" class="banner banner-warn hidden"></div>
+              <div id="ep-no-edge-banner" class="banner banner-warn hidden"></div>
+
+              <div class="toolbar">
+                <div class="toolbar-group">
+                  <div class="filter-group" role="group" aria-label="Endpoint status filter">
+                    <button type="button" class="filter-btn ep-status-btn active" data-ep-status="all" id="ep-filter-all"></button>
+                    <button type="button" class="filter-btn ep-status-btn" data-ep-status="online" id="ep-filter-online"></button>
+                    <button type="button" class="filter-btn ep-status-btn" data-ep-status="offline" id="ep-filter-offline"></button>
+                  </div>
+                  <select id="ep-type-select" class="select-compact" aria-label="Protocol filter">
+                    <option value="all" id="ep-type-all"></option>
+                    <option value="http">HTTP</option>
+                    <option value="https">HTTPS</option>
+                    <option value="tcp">TCP</option>
+                    <option value="udp">UDP</option>
+                    <option value="sni">SNI</option>
+                  </select>
+                  <select id="ep-device-select" class="select-compact" aria-label="Device filter"></select>
+                </div>
+                <div class="toolbar-group">
+                  <input type="search" id="ep-search-input" class="search-input" autocomplete="off">
+                  <button type="button" id="ep-purge-offline-btn" class="btn btn-ghost btn-sm"></button>
+                </div>
+              </div>
+
+              <section class="panel">
+                <div class="panel-header">
+                  <div>
+                    <h2 id="ep-table-title"></h2>
+                    <p id="ep-table-subtitle" class="muted small"></p>
+                  </div>
+                  <span id="ep-summary-pill" class="badge badge-info"></span>
+                </div>
+                <div class="table-wrap">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th id="th-ep-name"></th>
+                        <th id="th-ep-public"></th>
+                        <th id="th-ep-local"></th>
+                        <th id="th-ep-device"></th>
+                        <th id="th-ep-traffic"></th>
+                        <th id="th-ep-status"></th>
+                        <th id="th-ep-action" class="col-action"></th>
+                      </tr>
+                    </thead>
+                    <tbody id="endpoints-tbody"></tbody>
+                  </table>
+                </div>
+                <div id="endpoints-empty" class="empty-state hidden"></div>
+              </section>
+            </div>
+
+            <!-- ENDPOINTS SUBTAB: Settings -->
+            <div id="eppane-settings" class="ep-pane hidden">
+              <section class="panel">
+                <div class="panel-header">
+                  <div>
+                    <h2 id="ep-global-settings-title"></h2>
+                    <p id="ep-global-settings-subtitle" class="muted small"></p>
+                  </div>
+                </div>
+                <div class="panel-body">
+                  <form id="ep-settings-form" class="settings-list">
+                    <label class="switch-row">
+                      <input type="checkbox" id="ep-setting-enabled" checked>
+                      <div>
+                        <div class="switch-title" id="ep-setting-enabled-title"></div>
+                        <div class="muted small" id="ep-setting-enabled-desc"></div>
+                      </div>
+                    </label>
+
+                    <label class="field setting-budget-field">
+                      <span id="ep-setting-max-label"></span>
+                      <input type="number" id="ep-setting-max-input" min="0" max="256" step="1" value="0">
+                      <span class="muted small" id="ep-setting-max-desc"></span>
+                    </label>
+
+                    <div class="card-actions">
+                      <button type="submit" id="ep-settings-save-btn" class="btn btn-primary"></button>
+                    </div>
+                  </form>
+                </div>
+              </section>
+
+              <section class="panel">
+                <div class="panel-header">
+                  <div>
+                    <h2 id="ep-dev-perm-title"></h2>
+                    <p id="ep-dev-perm-subtitle" class="muted small"></p>
+                  </div>
+                </div>
+                <div class="table-wrap">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th id="th-epdev-name"></th>
+                        <th id="th-epdev-count"></th>
+                        <th id="th-epdev-perm"></th>
+                        <th id="th-epdev-action" class="col-action"></th>
+                      </tr>
+                    </thead>
+                    <tbody id="ep-dev-perm-tbody"></tbody>
+                  </table>
+                </div>
+                <div id="ep-dev-perm-empty" class="empty-state hidden"></div>
+              </section>
+            </div>
+          </section>
+
+          <!-- ==================== PAGE: DEVICES ==================== -->
+          <section id="page-devices" class="page-pane">
+            <div class="calabi-page-header">
+              <div class="calabi-page-header-text">
+                <h1 id="devices-page-title"></h1>
+                <p id="devices-page-subtitle"></p>
+              </div>
+              <div class="calabi-page-header-extra">
+                <button type="button" id="devices-invite-shortcut" class="btn btn-primary"></button>
+              </div>
+            </div>
+
+            <div id="mesh-pending-exit-banner" class="banner banner-warn banner-row hidden">
+              <span id="mesh-pending-exit-text"></span>
+              <button type="button" id="mesh-filter-pending-exits-btn" class="btn btn-ghost btn-sm"></button>
+            </div>
+
+            <div id="mesh-pending-svc-banner" class="banner banner-warn banner-stack hidden">
+              <div class="banner-title" id="mesh-pending-svc-text"></div>
+              <div class="approval-tag-list" id="mesh-pending-svc-tags"></div>
+            </div>
+
+            <div id="mesh-dev-filter-banner" class="banner banner-info banner-row hidden">
+              <span id="mesh-dev-filter-text"></span>
+              <button type="button" id="mesh-dev-clear-filter-btn" class="btn btn-ghost btn-sm"></button>
+            </div>
+
+            <div class="toolbar">
+              <div class="toolbar-group">
+                <div class="filter-group" role="group" aria-label="Device status filter">
+                  <button type="button" class="filter-btn dev-status-btn active" data-dev-status="all" id="dev-filter-all"></button>
+                  <button type="button" class="filter-btn dev-status-btn" data-dev-status="online" id="dev-filter-online"></button>
+                  <button type="button" class="filter-btn dev-status-btn" data-dev-status="pending" id="dev-filter-pending"></button>
+                  <button type="button" class="filter-btn dev-status-btn" data-dev-status="disabled" id="dev-filter-disabled"></button>
+                </div>
+              </div>
+              <input type="search" id="device-search-input" class="search-input" autocomplete="off">
+            </div>
+
+            <section class="panel">
+              <div class="panel-header">
+                <div>
+                  <h2 id="devices-title"></h2>
+                  <p id="devices-subtitle" class="muted small"></p>
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th id="th-dev-name"></th>
+                      <th id="th-dev-status"></th>
+                      <th id="th-dev-mesh"></th>
+                      <th id="th-dev-tags"></th>
+                      <th id="th-dev-seen"></th>
+                      <th id="th-dev-joined"></th>
+                      <th id="th-dev-tunnels"></th>
+                      <th id="th-dev-app-ver"></th>
+                      <th id="th-dev-action" class="col-action"></th>
+                    </tr>
+                  </thead>
+                  <tbody id="devices-tbody"></tbody>
+                </table>
+              </div>
+              <div id="devices-empty" class="empty-state hidden"></div>
+            </section>
+          </section>
+
+          <!-- ==================== PAGE: INVITES ==================== -->
+          <section id="page-invites" class="page-pane hidden">
+            <div class="calabi-page-header">
+              <div class="calabi-page-header-text">
+                <h1 id="invites-page-title"></h1>
+                <p id="invites-page-subtitle"></p>
+              </div>
+            </div>
+
+            <section class="panel">
+              <div class="panel-header">
+                <div>
+                  <h2 id="invite-create-title"></h2>
+                  <p id="invite-create-subtitle" class="muted small"></p>
+                </div>
+              </div>
+              <div class="panel-body">
+                <form id="invite-form" class="invite-grid">
+                  <label class="field">
+                    <span id="invite-note-label"></span>
+                    <input id="invite-note" type="text" maxlength="120">
+                  </label>
+                  <label class="field">
+                    <span id="invite-uses-label"></span>
+                    <select id="invite-uses">
+                      <option value="1">1</option>
+                      <option value="5">5</option>
+                      <option value="10">10</option>
+                      <option value="reusable">∞</option>
+                    </select>
+                  </label>
+                  <label class="field">
+                    <span id="invite-expiry-label"></span>
+                    <select id="invite-expiry">
+                      <option value="86400">24h</option>
+                      <option value="604800">7d</option>
+                      <option value="2592000">30d</option>
+                      <option value="never">∞</option>
+                    </select>
+                  </label>
+                  <label class="field">
+                    <span id="invite-tags-label"></span>
+                    <input id="invite-tags" type="text" placeholder="tag:router, tag:office">
+                  </label>
+                  <div class="invite-submit-cell">
+                    <button type="submit" id="invite-create-btn" class="btn btn-primary"></button>
+                  </div>
+                </form>
+
+                <div id="invite-secret-box" class="secret-box hidden">
+                  <div class="secret-title" id="invite-secret-title"></div>
+                  <p class="muted small" id="invite-secret-hint"></p>
+                  <div class="secret-layout">
+                    <div id="invite-qr-wrap" class="secret-qr-card hidden">
+                      <img id="invite-qr-img" class="secret-qr-img" width="176" height="176" alt="">
+                      <div id="invite-qr-caption" class="secret-qr-caption"></div>
+                    </div>
+                    <div class="secret-fields">
+                      <div id="invite-url-row" class="secret-row hidden">
+                        <pre class="code-block"><code id="invite-url-code"></code></pre>
+                        <button type="button" id="copy-invite-url-btn" class="btn btn-ghost btn-sm"></button>
+                      </div>
+                      <div id="invite-cmd-row" class="secret-row hidden">
+                        <pre class="code-block"><code id="invite-cmd-code"></code></pre>
+                        <button type="button" id="copy-invite-cmd-btn" class="btn btn-ghost btn-sm"></button>
+                      </div>
+                      <div class="secret-row">
+                        <pre class="code-block"><code id="invite-key-code"></code></pre>
+                        <button type="button" id="copy-invite-key-btn" class="btn btn-ghost btn-sm"></button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section class="panel">
+              <div class="panel-header">
+                <div>
+                  <h2 id="invites-list-title"></h2>
+                  <p id="invites-list-subtitle" class="muted small"></p>
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th id="th-inv-key"></th>
+                      <th id="th-inv-uses"></th>
+                      <th id="th-inv-expires"></th>
+                      <th id="th-inv-state"></th>
+                      <th id="th-inv-action" class="col-action"></th>
+                    </tr>
+                  </thead>
+                  <tbody id="invites-tbody"></tbody>
+                </table>
+              </div>
+              <div id="invites-empty" class="empty-state hidden"></div>
+            </section>
+          </section>
+
+          <!-- ==================== PAGE: ACCOUNT & SECURITY ==================== -->
+          <section id="page-account" class="page-pane hidden">
+            <div class="calabi-page-header">
+              <div class="calabi-page-header-text">
+                <h1 id="account-security-title"></h1>
+                <p id="account-security-subtitle"></p>
+              </div>
+            </div>
+
+            <section class="panel">
+              <div class="panel-body settings-list">
+                <div class="session-summary-row">
+                  <div>
+                    <div class="switch-title" id="sessions-title"></div>
+                    <div class="muted small" id="sessions-desc"></div>
+                  </div>
+                  <button type="button" id="revoke-other-sessions-btn" class="btn btn-danger-outline"></button>
+                </div>
+                <form id="change-password-form" class="form-grid-3">
+                  <label class="field">
+                    <span id="pw-current-label"></span>
+                    <input id="pw-current-input" type="password" autocomplete="current-password" required>
+                  </label>
+                  <label class="field">
+                    <span id="pw-new-label"></span>
+                    <input id="pw-new-input" type="password" autocomplete="new-password" minlength="10" required>
+                  </label>
+                  <div class="invite-submit-cell">
+                    <button type="submit" id="pw-save-btn" class="btn btn-primary"></button>
+                  </div>
+                </form>
+              </div>
+            </section>
+          </section>
+        </main>
+      </div>
+
+      <!-- ==================== RIGHT SHEET RAIL ==================== -->
+      <aside class="calabi-sheet calabi-rail-sheet ov" aria-label="Server summary">
+        <div class="calabi-rail-header">
+          <div class="rail-header-left">
+            <span class="rail-pulse" aria-hidden="true"></span>
+            <span class="rail-header-title" id="rail-header-title"></span>
+          </div>
+          <span class="badge badge-online" id="rail-status-pill"></span>
+        </div>
+        <div class="calabi-rail-body">
+          <div class="ov-card rail-card rail-card-attn" id="rail-attn-card">
+            <div class="ov-card-head">
+              <span class="rail-card-title">
+                <span class="rail-icon rail-icon-warn" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg></span>
+                <span id="rail-attn-title"></span>
+              </span>
+              <span id="rail-attn-badge" class="badge badge-pending hidden">0</span>
+            </div>
+            <div class="ov-card-body">
+              <div id="rail-attn-list" class="attn-list"></div>
+            </div>
+          </div>
+
+          <div class="ov-card rail-card rail-card-server">
+            <div class="ov-card-head">
+              <span class="rail-card-title">
+                <span class="rail-icon rail-icon-brand" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01"/></svg></span>
+                <span id="rail-server-title"></span>
+              </span>
+            </div>
+            <div class="ov-card-body">
+              <div class="kv-list" id="rail-server-kv"></div>
+            </div>
+          </div>
+
+          <button type="button" class="ov-card ov-kpi is-link rail-card rail-card-devices" id="rail-devices-card">
+            <div class="ov-kpi-head">
+              <span class="rail-card-title">
+                <span class="rail-icon rail-icon-cyan" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.5 6h7M6 8.5v7M18 8.5v7M8.5 18h7"/></svg></span>
+                <span id="rail-devices-label"></span>
+              </span>
+              <span class="rail-card-arrow" aria-hidden="true">↗</span>
+            </div>
+            <div class="ov-kpi-value" id="rail-devices-val">0 <small>/ 0</small></div>
+            <svg id="rail-devices-bar" class="ov-statebar-svg" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"></svg>
+            <div class="ov-kpi-foot" id="rail-devices-foot"></div>
+          </button>
+
+          <button type="button" class="ov-card ov-kpi is-link rail-card rail-card-endpoints" id="rail-endpoints-card">
+            <div class="ov-kpi-head">
+              <span class="rail-card-title">
+                <span class="rail-icon rail-icon-indigo" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16"/><circle cx="12" cy="12" r="8"/><path d="M12 4c2.2 2.4 3.5 5.1 3.5 8s-1.3 5.6-3.5 8c-2.2-2.4-3.5-5.1-3.5-8s1.3-5.6 3.5-8z"/></svg></span>
+                <span id="rail-endpoints-label"></span>
+              </span>
+              <span class="rail-kpi-right">
+                <span id="rail-endpoints-traffic" class="faint"></span>
+                <span class="rail-card-arrow" aria-hidden="true">↗</span>
+              </span>
+            </div>
+            <div class="ov-kpi-value" id="rail-endpoints-val">0 <small>/ 0</small></div>
+            <svg id="rail-endpoints-bar" class="ov-statebar-svg" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"></svg>
+            <div class="ov-kpi-foot" id="rail-endpoints-foot"></div>
+          </button>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- Modals -->
+  <div id="confirm-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+    <div class="modal-card">
+      <h3 id="confirm-title"></h3>
+      <p id="confirm-body" class="modal-body"></p>
+      <ul id="confirm-impact-list" class="impact-list hidden"></ul>
+      <div class="modal-actions">
+        <button type="button" id="confirm-cancel" class="btn btn-ghost"></button>
+        <button type="button" id="confirm-ok" class="btn btn-danger"></button>
+      </div>
+    </div>
+  </div>
+
+  <div id="prompt-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="prompt-title">
+    <div class="modal-card">
+      <h3 id="prompt-title"></h3>
+      <p id="prompt-body" class="modal-body"></p>
+      <form id="prompt-form" class="form-stack">
+        <label class="field">
+          <span id="prompt-label"></span>
+          <input id="prompt-input" type="text" autocomplete="off">
+        </label>
+        <div class="modal-actions">
+          <button type="button" id="prompt-cancel" class="btn btn-ghost"></button>
+          <button type="submit" id="prompt-ok" class="btn btn-primary"></button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="endpoint-guide-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="ep-guide-title">
+    <div class="modal-card modal-card-wide">
+      <h3 id="ep-guide-title"></h3>
+      <p id="ep-guide-desc" class="modal-body"></p>
+      <div class="guide-block">
+        <h4 id="ep-guide-step1-title"></h4>
+        <p id="ep-guide-step1-desc" class="muted small"></p>
+        <pre class="code-block"><code id="ep-guide-edge-code"></code></pre>
+      </div>
+      <div class="guide-block">
+        <h4 id="ep-guide-step2-title"></h4>
+        <p id="ep-guide-step2-desc" class="muted small"></p>
+        <pre class="code-block"><code id="ep-guide-cli-code">calabi http 8080 --name web
+calabi tcp 22 --name ssh</code></pre>
+      </div>
+      <div class="guide-block">
+        <h4 id="ep-guide-step3-title"></h4>
+        <p id="ep-guide-step3-desc" class="muted small"></p>
+      </div>
+      <div class="modal-actions">
+        <button type="button" id="ep-guide-close" class="btn btn-primary"></button>
+      </div>
+    </div>
+  </div>
+
+  <div id="endpoint-detail-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="ep-detail-title">
+    <div class="modal-card modal-card-wide">
+      <h3 id="ep-detail-title"></h3>
+      <p id="ep-detail-subtitle" class="modal-body"></p>
+      <dl class="detail-kv" id="ep-detail-kv"></dl>
+      <div class="modal-actions" id="ep-detail-actions"></div>
+    </div>
+  </div>
+
+  <!-- Exit Authorization Modal (aligned with web/console ExitAuthorization.tsx) -->
+  <div id="exit-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="exit-modal-title">
+    <div class="modal-card">
+      <h3 id="exit-modal-title"></h3>
+      <div id="exit-modal-status" class="modal-badge-row"></div>
+      <p id="exit-modal-desc" class="modal-body"></p>
+      <p id="exit-modal-scope" class="muted small"></p>
+      <div class="modal-actions" id="exit-modal-actions"></div>
+    </div>
+  </div>
+
+  <!-- Subnet Host Aliases Modal (aligned with web/console Subnets.tsx SubnetDetails) -->
+  <div id="subnet-alias-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="subnet-alias-title">
+    <div class="modal-card modal-card-wide">
+      <h3 id="subnet-alias-title"></h3>
+      <div id="subnet-alias-overlap-alert" class="banner banner-warn hidden"></div>
+      <div id="subnet-alias-unapproved-alert" class="banner banner-warn hidden"></div>
+      <div id="subnet-alias-howto" class="banner banner-info"></div>
+      <div id="subnet-alias-legacy-row" class="legacy-alias-row hidden">
+        <span id="subnet-alias-legacy-label" class="muted small"></span>
+        <span id="subnet-alias-legacy-code" class="cidr-code"></span>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th id="th-sh-target"></th>
+              <th id="th-sh-alias"></th>
+              <th id="th-sh-action" class="col-action"></th>
+            </tr>
+          </thead>
+          <tbody id="subnet-alias-tbody"></tbody>
+        </table>
+      </div>
+      <div id="subnet-alias-empty" class="empty-state hidden"></div>
+      <div class="modal-actions">
+        <button type="button" id="subnet-alias-close" class="btn btn-primary"></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add Service Modal (aligned with web/console Services.tsx Drawer) -->
+  <div id="svc-create-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="svc-create-title">
+    <div class="modal-card modal-card-wide">
+      <h3 id="svc-create-title"></h3>
+      <p id="svc-create-subtitle" class="modal-body"></p>
+      <form id="svc-create-form" class="form-stack">
+        <label class="field">
+          <span id="svc-node-label"></span>
+          <select id="svc-node-select" required></select>
+        </label>
+        <label class="field">
+          <span id="svc-name-label"></span>
+          <input id="svc-name-input" type="text" maxlength="63" required placeholder="db">
+          <span id="svc-name-hint" class="muted small"></span>
+        </label>
+        <div class="node-form-grid">
+          <label class="field">
+            <span id="svc-proto-label"></span>
+            <select id="svc-proto-select">
+              <option value="tcp">TCP</option>
+              <option value="udp">UDP</option>
+            </select>
+          </label>
+          <label class="field">
+            <span id="svc-port-label"></span>
+            <input id="svc-port-input" type="number" min="1" max="65535" required placeholder="5432">
+          </label>
+        </div>
+        <label class="field">
+          <span id="svc-target-label"></span>
+          <input id="svc-target-input" type="text" maxlength="128" placeholder="127.0.0.1:5432">
+          <span id="svc-target-hint" class="muted small"></span>
+        </label>
+        <label class="field">
+          <span id="svc-note-label"></span>
+          <input id="svc-note-input" type="text" maxlength="120">
+        </label>
+        <div class="modal-actions">
+          <button type="button" id="svc-modal-cancel" class="btn btn-ghost"></button>
+          <button type="submit" id="svc-create-btn" class="btn btn-primary"></button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Device Detail Drawer (aligned with web/console Clients.tsx Drawer) -->
+  <div id="device-detail-drawer" class="drawer-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="dev-detail-title">
+    <div class="drawer-panel">
+      <div class="drawer-header">
+        <h3 id="dev-detail-title"></h3>
+        <button type="button" id="dev-detail-close" class="drawer-close" aria-label="Close">×</button>
+      </div>
+      <div class="drawer-body">
+        <div id="dev-detail-head" class="drawer-head-row"></div>
+        <dl id="dev-detail-kv" class="detail-kv"></dl>
+        <div id="dev-detail-actions" class="drawer-actions"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

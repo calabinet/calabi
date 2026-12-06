@@ -570,9 +570,10 @@ func (c *Controller) DeviceKeyForIP(ip netip.Addr) string {
 // Deliberately not the netmap Peer itself — that also carries disco keys and
 // candidate endpoints, and a status page has no business with either.
 type PeerFacts struct {
-	Name     string
-	Services []PeerService
-	OS       string
+	Name          string
+	Services      []PeerService
+	OS            string
+	SubnetAliases []SubnetAlias
 }
 
 // PeerFactsByKey maps each peer's node key (in the string form
@@ -589,10 +590,10 @@ func (c *Controller) PeerFactsByKey() map[string]PeerFacts {
 	}
 	out := make(map[string]PeerFacts, len(c.curPeers))
 	for _, p := range c.curPeers {
-		if p.Name == "" && len(p.Services) == 0 && p.OS == "" {
+		if p.Name == "" && len(p.Services) == 0 && p.OS == "" && len(p.SubnetAliases) == 0 {
 			continue
 		}
-		out[p.NodeKey.String()] = PeerFacts{Name: p.Name, Services: p.Services, OS: p.OS}
+		out[p.NodeKey.String()] = PeerFacts{Name: p.Name, Services: p.Services, OS: p.OS, SubnetAliases: p.SubnetAliases}
 	}
 	return out
 }

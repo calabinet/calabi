@@ -25,36 +25,59 @@ package clientreg
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
 
 	"github.com/calabinet/calabi/apps/client/internal/creds"
+	"github.com/calabinet/calabi/apps/client/internal/mesh"
+	meshproto "github.com/calabinet/calabi/pkg/mesh-proto"
 )
 
 // registerRequest mirrors the JSON shape bff-console expects on
 // POST /v1/clients/register. The user_id is NOT in the body — the
 // bff-console handler reads it from the JWT principal.
 type registerRequest struct {
-	Fingerprint   string `json:"fingerprint"`
-	DisplayName   string `json:"display_name,omitempty"`
-	OsInfo        string `json:"os_info,omitempty"`
-	ClientVersion string `json:"client_version,omitempty"`
-	ClientType    string `json:"client_type,omitempty"`
-	AppVersion    string `json:"app_version,omitempty"`
-	CoreVersion   string `json:"core_version,omitempty"`
+	Fingerprint     string `json:"fingerprint"`
+	DisplayName     string `json:"display_name,omitempty"`
+	OsInfo          string `json:"os_info,omitempty"`
+	ClientVersion   string `json:"client_version,omitempty"`
+	ClientType      string `json:"client_type,omitempty"`
+	AppVersion      string `json:"app_version,omitempty"`
+	CoreVersion     string `json:"core_version,omitempty"`
+	ChallengeID     string `json:"challenge_id,omitempty"`
+	AccessPublicKey string `json:"access_public_key,omitempty"`
+	AccessKeyProof  string `json:"access_key_proof,omitempty"`
 }
 
 // DesktopVersion is set by the desktop-bundled entry point. The standalone
 // client and its core are released as a single binary with one version.
 var DesktopVersion string
 
-func productMetadata(coreVersion string) (kind, appVersion string) {
+// DeviceKeyPath returns the path to this device's stable WireGuard private key.
+// Overridable in tests; defaults to the same location as cmd/calabi's mesh key.
+var DeviceKeyPath = defaultDeviceKeyPath
+
+func defaultDeviceKeyPath() string {
+	if os.Getenv("CALABI_SYSTEM_SERVICE") == "1" {
+		return filepath.Join(creds.SystemDataDir(), "mesh.key")
+	}
+	dir, err := os.UserConfigDir()
+	if err != nil || dir == "" {
+		return "calabi-mesh.key"
+	}
+	return filepath.Join(dir, "calabi", "mesh.key")
+}
+
+// ProductMetadata identifies the installed package and its application version.
+func ProductMetadata(coreVersion string) (kind, appVersion string) {
 	// The OpenWrt init script reads this value from the installed calabi
 	// package. The package revision can change independently of the core.
 	if version := strings.TrimSpace(os.Getenv("CALABI_OPENWRT_VERSION")); version != "" {
@@ -68,9 +91,33 @@ func productMetadata(coreVersion string) (kind, appVersion string) {
 
 // registerResponse mirrors the JSON returned by bff-console.
 type registerResponse struct {
-	DeviceID int64 `json:"device_id"`
-	// We don't need any other fields right now; bff-console returns the
-	// full client metadata too but the daemon only persists the id.
+	DeviceID        int64  `json:"device_id"`
+	AccessPublicKey string `json:"access_public_key"`
+}
+
+type challengeResponse struct {
+	ChallengeID string `json:"challenge_id"`
+	Challenge   string `json:"challenge"`
+}
+
+func (r registerResponse) save(cfg *creds.Config) error {
+	if r.DeviceID <= 0 {
+		return nil
+	}
+	key := r.AccessPublicKey
+	if key == "" && r.DeviceID == cfg.DeviceID {
+		// A response from an older server must not downgrade a bound device.
+		key = cfg.DeviceAccessPublicKey
+	}
+	if cfg.DeviceID == r.DeviceID && cfg.DeviceAccessPublicKey == key {
+		return nil
+	}
+	cfg.DeviceID = r.DeviceID
+	cfg.DeviceAccessPublicKey = key
+	if err := creds.Save(cfg); err != nil {
+		return fmt.Errorf("save device registration: %w", err)
+	}
+	return nil
 }
 
 // Ensure registers this device via bff-console.
@@ -89,72 +136,11 @@ func Ensure(cfg *creds.Config, bffConsoleURL, version string) error {
 	if cfg == nil || cfg.User.ID == 0 {
 		return fmt.Errorf("not logged in")
 	}
-	if bffConsoleURL == "" {
-		return fmt.Errorf("bff-console URL not configured")
-	}
-	fp, err := cfg.EnsureFingerprint()
-	if err != nil {
-		return fmt.Errorf("fingerprint: %w", err)
-	}
-
-	label := ""
-	if h, _ := os.Hostname(); h != "" {
-		label = h
-	}
-
-	kind, appVersion := productMetadata(version)
-	body, err := json.Marshal(registerRequest{
-		Fingerprint:   fp,
-		DisplayName:   label,
-		OsInfo:        runtime.GOOS + "/" + runtime.GOARCH,
-		ClientVersion: version,
-		ClientType:    kind,
-		AppVersion:    appVersion,
-		CoreVersion:   version,
-	})
-	if err != nil {
-		return fmt.Errorf("marshal request: %w", err)
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	base := strings.TrimRight(bffConsoleURL, "/")
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
-		base+"/v1/clients/register", bytes.NewReader(body))
-	if err != nil {
-		return fmt.Errorf("build request: %w", err)
-	}
 	token := tokenFor(cfg)
 	if token == "" {
 		return fmt.Errorf("no access token in creds")
 	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json")
-
-	client := &http.Client{Timeout: 6 * time.Second}
-	resp, err := client.Do(req)
-	if err != nil {
-		return fmt.Errorf("POST /v1/clients/register: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode/100 != 2 {
-		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return fmt.Errorf("register: HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
-	}
-
-	var out registerResponse
-	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-		return fmt.Errorf("decode response: %w", err)
-	}
-	if out.DeviceID != 0 && cfg.DeviceID != out.DeviceID {
-		cfg.DeviceID = out.DeviceID
-		if err := creds.Save(cfg); err != nil {
-			return fmt.Errorf("save device_id: %w", err)
-		}
-	}
-	return nil
+	return ensureWithToken(cfg, bffConsoleURL, version, token, "register")
 }
 
 // EnsureAgent registers this machine as an ORG-OWNED agent device via
@@ -179,6 +165,10 @@ func EnsureAgent(cfg *creds.Config, bffConsoleURL, version, apiKey string) error
 	if apiKey == "" {
 		return fmt.Errorf("no api key")
 	}
+	return ensureWithToken(cfg, bffConsoleURL, version, apiKey, "register agent")
+}
+
+func ensureWithToken(cfg *creds.Config, bffConsoleURL, version, token, opName string) error {
 	if bffConsoleURL == "" {
 		return fmt.Errorf("bff-console URL not configured")
 	}
@@ -190,8 +180,8 @@ func EnsureAgent(cfg *creds.Config, bffConsoleURL, version, apiKey string) error
 	if h, _ := os.Hostname(); h != "" {
 		label = h
 	}
-	kind, appVersion := productMetadata(version)
-	body, err := json.Marshal(registerRequest{
+	kind, appVersion := ProductMetadata(version)
+	payload := registerRequest{
 		Fingerprint:   fp,
 		DisplayName:   label,
 		OsInfo:        runtime.GOOS + "/" + runtime.GOARCH,
@@ -199,43 +189,118 @@ func EnsureAgent(cfg *creds.Config, bffConsoleURL, version, apiKey string) error
 		ClientType:    kind,
 		AppVersion:    appVersion,
 		CoreVersion:   version,
-	})
+	}
+
+	base := strings.TrimRight(bffConsoleURL, "/")
+	client := &http.Client{Timeout: 6 * time.Second}
+
+	// Attempt automatic public-key binding when we don't have a locally known
+	// bound key yet. If the server is older (404/405/501 on challenge), fall
+	// back transparently to plain registration.
+	triedProof := false
+	if cfg.DeviceAccessPublicKey == "" {
+		triedProof = attachKeyProof(client, base, token, &payload)
+	}
+
+	out, err := postRegister(client, base, token, payload, opName)
 	if err != nil {
-		return fmt.Errorf("marshal request: %w", err)
+		return err
+	}
+	// If the server returned a newly-created unbound device (e.g. an admin
+	// deleted the previous record and this client re-registered), immediately
+	// run one challenge-response pass to auto-bind the new row.
+	if out.AccessPublicKey == "" && out.DeviceID > 0 && out.DeviceID != cfg.DeviceID && !triedProof {
+		if attachKeyProof(client, base, token, &payload) {
+			if retryOut, rerr := postRegister(client, base, token, payload, opName); rerr == nil {
+				out = retryOut
+			}
+		}
+	}
+	return out.save(cfg)
+}
+
+func attachKeyProof(client *http.Client, base, token string, payload *registerRequest) bool {
+	if DeviceKeyPath == nil {
+		return false
+	}
+	keyPath := DeviceKeyPath()
+	if keyPath == "" {
+		return false
+	}
+	priv, err := mesh.LoadOrCreateKey(keyPath)
+	if err != nil {
+		return false
+	}
+	pub := priv.Public()
+	if pub.IsZero() {
+		return false
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/clients/register/challenge", http.NoBody)
+	if err != nil {
+		return false
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode/100 != 2 {
+		return false
+	}
+	var chResp challengeResponse
+	if err := json.NewDecoder(resp.Body).Decode(&chResp); err != nil {
+		return false
+	}
+	rawCh, err := base64.StdEncoding.DecodeString(chResp.Challenge)
+	if err != nil {
+		return false
+	}
+	ch, err := meshproto.ParseClientAccessChallenge(rawCh)
+	if err != nil {
+		return false
+	}
+	proof := meshproto.SealClientAccessProof(ch, pub, [meshproto.KeyLen]byte(priv))
+	payload.ChallengeID = chResp.ChallengeID
+	payload.AccessPublicKey = pub.String()
+	payload.AccessKeyProof = base64.StdEncoding.EncodeToString(proof)
+	return true
+}
+
+func postRegister(client *http.Client, base, token string, payload registerRequest, opName string) (registerResponse, error) {
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return registerResponse{}, fmt.Errorf("marshal request: %w", err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	base := strings.TrimRight(bffConsoleURL, "/")
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
-		base+"/v1/clients/register", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/clients/register", bytes.NewReader(body))
 	if err != nil {
-		return fmt.Errorf("build request: %w", err)
+		return registerResponse{}, fmt.Errorf("build request: %w", err)
 	}
-	req.Header.Set("Authorization", "Bearer "+apiKey)
+	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
 
-	client := &http.Client{Timeout: 6 * time.Second}
 	resp, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("POST /v1/clients/register: %w", err)
+		return registerResponse{}, fmt.Errorf("POST /v1/clients/register: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return fmt.Errorf("register agent: HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+		return registerResponse{}, fmt.Errorf("%s: HTTP %d: %s", opName, resp.StatusCode, strings.TrimSpace(string(raw)))
 	}
 	var out registerResponse
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-		return fmt.Errorf("decode response: %w", err)
+		return registerResponse{}, fmt.Errorf("decode response: %w", err)
 	}
-	if out.DeviceID != 0 && cfg.DeviceID != out.DeviceID {
-		cfg.DeviceID = out.DeviceID
-		if err := creds.Save(cfg); err != nil {
-			return fmt.Errorf("save device_id: %w", err)
-		}
-	}
-	return nil
+	return out, nil
 }
 
 // tokenFor returns the bearer token to send. Prefers OAuth access token

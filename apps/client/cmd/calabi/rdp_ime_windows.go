@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"math"
 	"runtime"
@@ -29,6 +30,10 @@ const (
 	rdpIMEFlagHasCaret       byte = 1 << 2
 	rdpIMEFlagHasBounds      byte = 1 << 3
 	rdpIMEFlagPointerInInput byte = 1 << 4
+	rdpIMEFlagSecureDesktop  byte = 1 << 5
+
+	desktopReadObjects = 0x0001
+	uoiName            = 2
 
 	rdpIMEGeomStep = 1024
 
@@ -88,6 +93,11 @@ var (
 	rdpIMELoadCursorW      = rdpIMEUser32.NewProc("LoadCursorW")
 	rdpIMEWindowFromPoint  = rdpIMEUser32.NewProc("WindowFromPoint")
 	rdpIMEGetWindowRect    = rdpIMEUser32.NewProc("GetWindowRect")
+	rdpIMEOpenInputDesktop = rdpIMEUser32.NewProc("OpenInputDesktop")
+	rdpIMECloseDesktop     = rdpIMEUser32.NewProc("CloseDesktop")
+	rdpIMEGetUserObjInfoW  = rdpIMEUser32.NewProc("GetUserObjectInformationW")
+
+	rdpIMEWTSEnumProcesses = rdpIMESvcWTS.NewProc("WTSEnumerateProcessesW")
 
 	rdpIMEImm32            = windows.NewLazySystemDLL("imm32.dll")
 	rdpIMEGetDefaultIMEWnd = rdpIMEImm32.NewProc("ImmGetDefaultIMEWnd")
@@ -354,6 +364,7 @@ type rdpIMEDiagnostics struct {
 	ScreenSize       [2]int32       `json:"screen_size,omitempty"`
 	RawBounds        [4]int32       `json:"raw_bounds,omitempty"`
 	Editing          bool           `json:"editing"`
+	SecureDesktop    bool           `json:"secure_desktop"`
 	Seq              uint32         `json:"seq"`
 	TapAck           byte           `json:"tap_ack,omitempty"`
 	WakeAttempts     int            `json:"wake_attempts,omitempty"`
@@ -437,6 +448,7 @@ type rdpFocusSnapshot struct {
 	Editing        bool
 	Password       bool
 	PointerInInput bool
+	SecureDesktop  bool
 	FocusKey       string
 	HasCaret       bool
 	CaretX         uint16
@@ -533,9 +545,10 @@ func classifyRDPEditFocus(
 func encodeRDPIMEEvent(snap rdpFocusSnapshot, seq uint32, tapAck byte) [rdpIMEPacketSize]byte {
 	var packet [rdpIMEPacketSize]byte
 	packet[0] = rdpIMEVersion
+	var flags byte
 	if snap.Editing {
 		packet[1] = 1
-		flags := rdpIMEFlagFocused
+		flags = rdpIMEFlagFocused
 		if snap.Password {
 			flags |= rdpIMEFlagPassword
 		}
@@ -554,8 +567,11 @@ func encodeRDPIMEEvent(snap rdpFocusSnapshot, seq uint32, tapAck byte) [rdpIMEPa
 		if snap.PointerInInput {
 			flags |= rdpIMEFlagPointerInInput
 		}
-		packet[2] = flags
 	}
+	if snap.SecureDesktop {
+		flags |= rdpIMEFlagSecureDesktop
+	}
+	packet[2] = flags
 	packet[3] = tapAck
 	binary.BigEndian.PutUint32(packet[4:8], seq)
 	return packet
@@ -608,6 +624,10 @@ func (t *rdpIMETracker) StepWithAck(snap rdpFocusSnapshot, tapAck byte) ([rdpIME
 		t.seq++
 		return encodeRDPIMEEvent(snap, t.seq, tapAck), true
 	}
+	if snap.SecureDesktop != t.last.SecureDesktop {
+		t.last = snap
+		return encodeRDPIMEEvent(snap, t.seq, tapAck), true
+	}
 	if tapAck != 0 || (snap.Editing && (snap.PointerInInput != t.last.PointerInInput || t.geometryChanged(snap))) {
 		t.last.PointerInInput = snap.PointerInInput
 		t.last.HasCaret = snap.HasCaret
@@ -637,6 +657,69 @@ func rdpSessionIsRemote(session uint32) bool {
 	return size == 2 && *ptr == wtsProtocolRDP
 }
 
+type wtsProcessInfoW struct {
+	SessionID   uint32
+	ProcessID   uint32
+	ProcessName *uint16
+	UserSid     uintptr
+}
+
+// classifySecureDesktop determines whether input is currently directed to a
+// Windows secure desktop (e.g. Winlogon during UAC/lock/SAS) or a UAC consent
+// dialog where RDPEI touch injection is ignored by Windows.
+func classifySecureDesktop(inputDesktopOK bool, inputDesktopErr error, inputDesktopName string, consentActive bool) bool {
+	if consentActive {
+		return true
+	}
+	if !inputDesktopOK {
+		return errors.Is(inputDesktopErr, windows.ERROR_ACCESS_DENIED)
+	}
+	name := strings.TrimSpace(inputDesktopName)
+	return name != "" && !strings.EqualFold(name, "Default")
+}
+
+func isNonDefaultInputDesktop() bool {
+	if rdpIMEOpenInputDesktop.Find() != nil || rdpIMECloseDesktop.Find() != nil {
+		return false
+	}
+	hDesk, _, err := rdpIMEOpenInputDesktop.Call(0, 0, desktopReadObjects)
+	if hDesk == 0 {
+		return classifySecureDesktop(false, err, "", false)
+	}
+	defer rdpIMECloseDesktop.Call(hDesk)
+	if rdpIMEGetUserObjInfoW.Find() != nil {
+		return false
+	}
+	var buf [128]uint16
+	var needed uint32
+	ok, _, _ := rdpIMEGetUserObjInfoW.Call(hDesk, uoiName, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)*2), uintptr(unsafe.Pointer(&needed)))
+	if ok == 0 {
+		return false
+	}
+	return classifySecureDesktop(true, nil, windows.UTF16ToString(buf[:]), false)
+}
+
+func sessionHasConsentProcess(session uint32) bool {
+	if session == 0 || rdpIMEWTSEnumProcesses.Find() != nil || fileAgentWTSFree.Find() != nil {
+		return false
+	}
+	var ptr *wtsProcessInfoW
+	var count uint32
+	ok, _, _ := rdpIMEWTSEnumProcesses.Call(0, 0, 1, uintptr(unsafe.Pointer(&ptr)), uintptr(unsafe.Pointer(&count)))
+	if ok == 0 || ptr == nil || count == 0 {
+		return false
+	}
+	defer fileAgentWTSFree.Call(uintptr(unsafe.Pointer(ptr)))
+	procs := unsafe.Slice(ptr, count)
+	for _, proc := range procs {
+		if proc.SessionID == session && proc.ProcessName != nil &&
+			strings.EqualFold(windows.UTF16PtrToString(proc.ProcessName), "consent.exe") {
+			return true
+		}
+	}
+	return false
+}
+
 type comObject struct {
 	vtbl *uintptr
 }
@@ -662,20 +745,24 @@ type wakeAttemptState struct {
 }
 
 type uiaFocusProbe struct {
-	comInit         bool
-	uia             *comObject
-	focusHandler    *uiaFocusEventHandler
-	prevDpiCtx      uintptr
-	restoredDpi     bool
-	iBeamCursor     uintptr
-	wokenHwnds      map[uintptr]wakeAttemptState
-	stickyHitHwnd   uintptr
-	stickyHitKey    string
-	stickyHitPass   bool
-	stickyHitBounds win32Rect
-	stickyHasBounds bool
-	lastDiag        rdpIMEDiagnostics
-	lastTapDiag     *rdpIMETapDiag
+	session          uint32
+	comInit          bool
+	uia              *comObject
+	focusHandler     *uiaFocusEventHandler
+	prevDpiCtx       uintptr
+	restoredDpi      bool
+	iBeamCursor      uintptr
+	wokenHwnds       map[uintptr]wakeAttemptState
+	stickyHitHwnd    uintptr
+	stickyHitKey     string
+	stickyHitPass    bool
+	stickyHitBounds  win32Rect
+	stickyHasBounds  bool
+	lastConsentFg    uintptr
+	lastConsentCheck time.Time
+	lastConsentFound bool
+	lastDiag         rdpIMEDiagnostics
+	lastTapDiag      *rdpIMETapDiag
 }
 
 func newUIAFocusProbe() *uiaFocusProbe {
@@ -1479,17 +1566,52 @@ func (p *uiaFocusProbe) Query() rdpFocusSnapshot {
 	return p.QueryAt(win32Point{}, false)
 }
 
+func (p *uiaFocusProbe) detectSecureDesktop(fgWnd uintptr) bool {
+	if isNonDefaultInputDesktop() {
+		p.lastConsentFg = 0
+		p.lastConsentCheck = time.Time{}
+		p.lastConsentFound = false
+		return true
+	}
+	if p.session == 0 {
+		return false
+	}
+	now := time.Now()
+	if fgWnd == 0 || fgWnd != p.lastConsentFg || p.lastConsentCheck.IsZero() || now.Sub(p.lastConsentCheck) >= 500*time.Millisecond {
+		p.lastConsentFg = fgWnd
+		p.lastConsentCheck = now
+		p.lastConsentFound = sessionHasConsentProcess(p.session)
+	}
+	return p.lastConsentFound
+}
+
 // QueryAt evaluates the currently focused element and hit-tests against tapPt
 // (when provided by the client's TAP packet, which works identically for RDPEI
 // native touch where GetCursorPos never moves) or falls back to GetCursorPos.
 func (p *uiaFocusProbe) QueryAt(tapPt win32Point, hasTapPt bool) rdpFocusSnapshot {
+	fgWnd, _, _ := rdpIMEGetForegroundWnd.Call()
+	if p.detectSecureDesktop(fgWnd) {
+		p.stickyHitHwnd = 0
+		p.stickyHitKey = ""
+		_, _, vw, vh := virtualScreenRect()
+		p.lastDiag = rdpIMEDiagnostics{
+			UpdatedUnixMs: time.Now().UnixMilli(),
+			ChannelOpen:   true,
+			ScreenSize:    [2]int32{vw, vh},
+			UIAListening:  uiaClientsAreListening(),
+			FocusEvents:   rdpIMEFocusEvents.Load(),
+			SecureDesktop: true,
+			LastTap:       p.lastTapDiag,
+		}
+		return rdpFocusSnapshot{SecureDesktop: true}
+	}
+
 	const guiCaretBlinking = 0x00000001
 	var gui win32GUIThreadInfo
 	gui.CbSize = uint32(unsafe.Sizeof(gui))
 	guiOK, _, _ := rdpIMEGetGUIThreadInfo.Call(0, uintptr(unsafe.Pointer(&gui)))
 	hasCaret := guiOK != 0 && gui.HwndCaret != 0 &&
 		((gui.Flags&guiCaretBlinking) != 0 || (gui.RcCaret.Right > gui.RcCaret.Left && gui.RcCaret.Bottom > gui.RcCaret.Top))
-	fgWnd, _, _ := rdpIMEGetForegroundWnd.Call()
 	fgClass := windowClassName(fgWnd)
 	hwndFocusClass := windowClassName(gui.HwndFocus)
 	nativeEditFocused := false
@@ -1808,6 +1930,7 @@ func serveRDPInputFocusChannel(ctx context.Context, session uint32, channel uint
 	defer runtime.UnlockOSThread()
 
 	probe := newUIAFocusProbe()
+	probe.session = session
 	defer probe.Close()
 
 	var tracker rdpIMETracker

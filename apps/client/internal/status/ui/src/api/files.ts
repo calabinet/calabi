@@ -38,7 +38,7 @@ export async function revokeUserFiles() {
   if (!hasNativeFiles()) return;
   try { await fileAction({ action: "revoke" }); } catch { /* older shells have no file agent */ }
 }
-export type FileTransfer = { created_unix_ms?: number; pause_supported?: boolean; stop_reason?: string; id: string; batch: string; batch_count: number; name: string; state: string; size: number; offset: number; rate_bps?: number; remaining_seconds?: number };
+export type FileTransfer = { created_unix_ms?: number; completed_unix_ms?: number; pause_supported?: boolean; stop_reason?: string; id: string; batch: string; batch_count: number; name: string; state: string; size: number; offset: number; rate_bps?: number; remaining_seconds?: number };
 export type FileSource = { id: string; name: string; size: number; created_unix_ms?: number };
 export type FileJob = { created_unix_ms?: number; stop_reason?: string; cancel_pending?: boolean; sources?: string[]; id: string; peer_ip: string; state: string; error?: string; rate_bps?: number; remaining_seconds?: number; progress: { preparation?: { phase: "hashing" | "connecting"; name: string; index: number; count: number; bytes: number; size: number }; index: number; count: number; transfer: FileTransfer } };
 export type FilePeer = { name: string; grant: { peer: { IP: string; Fingerprint: string }; device_key: string; receiving: boolean; assistance?: boolean }; expires_unix: number };

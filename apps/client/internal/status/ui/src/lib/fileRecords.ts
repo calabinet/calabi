@@ -34,6 +34,26 @@ export function fileJobState(job: FileJob): string {
 
 export const fileRecordTime = (row: FileRecord) => (row.direction === "outgoing" ? row.job.created_unix_ms : row.received.transfer.created_unix_ms) || 0;
 
+export const fileRecordDisplayTime = (row: FileRecord) => (row.direction === "outgoing"
+  ? row.job.created_unix_ms
+  : row.received.transfer.completed_unix_ms || row.received.transfer.created_unix_ms) || 0;
+
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
+export function formatFileTimestamp(unixMs?: number, now: Date = new Date()): { short: string; full: string } | null {
+  if (!unixMs || !Number.isFinite(unixMs) || unixMs <= 0) return null;
+  const d = new Date(unixMs);
+  if (!Number.isFinite(d.getTime())) return null;
+  const year = d.getFullYear();
+  const md = `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  const hm = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  const hms = `${hm}:${pad2(d.getSeconds())}`;
+  return {
+    short: year === now.getFullYear() ? `${md} ${hm}` : `${year}-${md} ${hm}`,
+    full: `${year}-${md} ${hms}`,
+  };
+}
+
 // Immutable creation times keep progress updates from shuffling task rows.
 export function fileRecords(data: Pick<FileSnapshot, "jobs" | "received">): FileRecord[] {
   return [

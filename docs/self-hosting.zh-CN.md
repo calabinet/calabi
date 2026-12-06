@@ -94,29 +94,31 @@ calabi http 8080
 
 在手机上，用 Calabi App 扫邀请的二维码。
 
-捆绑包的设备管理、升级和备份，见它的 [README](../deploy/server/README.md)。本页其余部分逐个介绍各部分和每一项设置。
+捆绑包的设备管理、启用可选的 `calabi-manager` Web 管理界面（`COMPOSE_PROFILES=manager` 与
+`CALABI_COORD_SELFHOST_ROUTE_POLICY=managed`）、升级和备份，见它的 [README](../deploy/server/README.md)。本页其余部分逐个介绍各部分和每一项设置。
 
 ---
 
 ## 获取程序
 
-[发布页](https://github.com/calabinet/calabi/releases)有这三个程序的 Linux（amd64、arm64、armv7）、macOS（amd64、arm64）
+[发布页](https://github.com/calabinet/calabi/releases)有全部四个程序（`calabi`、`calabi-edge`、`calabi-coord` 及可选的 Web 管理界面 `calabi-manager`）的 Linux（amd64、arm64、armv7）、macOS（amd64、arm64）
 和 Windows（amd64、arm64）版，附带一份 `build-manifest.json`，用来从这份源码重新构建。也有 Docker 镜像（amd64、arm64）：
-`calabinet/calabi-coord`、`calabinet/calabi-edge`、`calabinet/calabi`。
+`calabinet/calabi-coord`、`calabinet/calabi-edge`、`calabinet/calabi-manager`、`calabinet/calabi`。
 
 自己编译（Go 1.25+）：
 
 ```bash
 # 在仓库根目录
-make build       # → bin/calabi、bin/calabi-edge、bin/calabi-coord
+make build       # → bin/calabi、bin/calabi-edge、bin/calabi-coord、bin/calabi-manager
 ```
 
 或者直接编（Windows 上把输出命名为 `*.exe`）：
 
 ```bash
-( cd apps/client       && go build -o calabi       ./cmd/calabi )
-( cd apps/calabi-edge  && go build -o calabi-edge  ./cmd/calabi-edge )
-( cd apps/calabi-coord && go build -o calabi-coord ./cmd/calabi-coord )
+( cd apps/client         && go build -o calabi         ./cmd/calabi )
+( cd apps/calabi-edge    && go build -o calabi-edge    ./cmd/calabi-edge )
+( cd apps/calabi-coord   && go build -o calabi-coord   ./cmd/calabi-coord )
+( cd apps/calabi-manager && go build -o calabi-manager ./cmd/calabi-manager )
 ```
 
 交叉编译设 `GOOS`/`GOARCH`（例如 `GOOS=windows GOARCH=amd64 go build -o calabi-edge.exe ./cmd/calabi-edge`）。
@@ -158,6 +160,7 @@ CALABI_COORD_DERP_STUN_PORT=3478 \
 | `CALABI_COORD_DERP_MAP_FILE` | 多台中继：一个 JSON 文件（见 `apps/calabi-coord/examples/derp-map.example.json`） |
 | `CALABI_COORD_AUTHKEYS_FILE` | 你自己的永久密钥，可选。JSON：`{"key": {"meshnet": 1, "tags": ["tag:laptop"]}}` |
 | `CALABI_COORD_POLICY_FILE` | [ACL](#acl) 文件。不设 = 同一个组网里每台设备都能访问其他所有设备 |
+| `CALABI_COORD_SELFHOST_ROUTE_POLICY` | `legacy`（默认，兼容旧行为自动放行宣告的子网路由）或 `managed`（子网路由、出口节点和主机别名需经 `calabi-coord route approve` 或 `calabi-manager` 审批后才生效） |
 | `CALABI_COORD_NODE_QUOTA` | 每个组网最多多少台设备。不设或 `0` = 不限 |
 | `CALABI_COORD_TLS_CERT_FILE` / `_KEY_FILE` | 你自己的证书，要么都设、要么都不设。都不设 = 自签证书（见[它的证书](#协调器的证书)） |
 | `CALABI_COORD_TLS_DIR` | 自签证书放在哪。默认 `./coord-tls` |
@@ -596,7 +599,7 @@ mesh:
 
 - `calabi login`、`logout`、`org`、`certs`、`domains`、`clients`；
 - 托管在多个地域的边缘节点，以及在它们之间选择；
-- 账号、组织、计费，以及网页控制台；
+- 账号、组织、计费，以及托管多租户网页控制台（自建服务器可启用可选的单组网 `calabi-manager` Web 管理界面）；
 - 为端点域名自动申请 Let's Encrypt 证书。
 
 ---

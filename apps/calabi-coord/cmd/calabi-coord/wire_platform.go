@@ -26,7 +26,32 @@ import (
 // Stores are still in-memory — the DB-backed NodeStore + node persistence
 // (mesh_nodes table vs Device-table extension, an open design point) land
 // behind the SAME core interfaces.
+// resolveSelfHostRoutePolicy resolves CALABI_COORD_SELFHOST_ROUTE_POLICY for
+// self-hosted coordinators (when CALABI_COORD_IDENTITY_ADDR is unset).
+// Default and "legacy" preserve historical auto-approval of all routes;
+// "managed" delegates route approval to the meshnet's persisted settings.
+func resolveSelfHostRoutePolicy() (autoApproveAll bool, policy string, err error) {
+	if env("IDENTITY_ADDR") != "" {
+		return false, "", nil
+	}
+	switch strings.ToLower(env("SELFHOST_ROUTE_POLICY")) {
+	case "", "legacy":
+		return true, "legacy", nil
+	case "managed":
+		return false, "managed", nil
+	default:
+		return false, "", fmt.Errorf("CALABI_COORD_SELFHOST_ROUTE_POLICY must be legacy or managed")
+	}
+}
+
 func wire(logger *slog.Logger) (*core.Coordinator, core.Authenticator, error) {
+	autoApproveAll, routePolicy, err := resolveSelfHostRoutePolicy()
+	if err != nil {
+		return nil, nil, err
+	}
+	if routePolicy != "" {
+		logger.Info("coord: self-hosted route policy", "policy", routePolicy, "auto_approve_all_routes", autoApproveAll)
+	}
 	nodes, acl, aclRevs, services, settings, relays, connRecs, err := platformStores(logger)
 	if err != nil {
 		return nil, nil, err
@@ -102,14 +127,17 @@ func wire(logger *slog.Logger) (*core.Coordinator, core.Authenticator, error) {
 			logger.Info("coord: platform DERP map derived from the edge directory (edge/derp merge)", "identity", addr, "fallback_regions", len(derpMap.Regions))
 		}
 	}
+	var policyFallback core.PolicyStore = core.AllowAllPolicy{}
+	if env("IDENTITY_ADDR") != "" {
+		policyFallback = policyStore(logger)
+	}
 	coord := &core.Coordinator{
 		AliasIPAM:               aliasIPAM,
 		RetainLegacyAliasesOnly: true,
 		Nodes:                   nodes,
-		// Per-org ACL: the meshnet's stored doc governs its netmap;
-		// a meshnet with no doc falls back to the global default (allow-all, or
-		// CALABI_COORD_POLICY_FILE if set — preserving the file behavior).
-		Policy:       core.ACLFilter{Store: acl, Fallback: policyStore(logger)},
+		// Per-org ACL: platform only. Self-hosted coordinators run
+		// full-mesh allow-all and clear ACL/ConnRecords below.
+		Policy:       core.ACLFilter{Store: acl, Fallback: policyFallback},
 		ACL:          acl,
 		ACLRevisions: aclRevs,
 		Services:     services,
@@ -124,18 +152,14 @@ func wire(logger *slog.Logger) (*core.Coordinator, core.Authenticator, error) {
 		// never dropped: DefaultDERPHome names one, and a self-hosted region must
 		// never be a new node's default home. Platform regions are edge-derived
 		// (dynamic) or static — see `derp` above.
-		DERP:            derp,
-		Relays:          relays,
-		DefaultDERPHome: derpHome,
-		Quota:           nodeQuota(logger),
-		Presence:        core.NewPresence(),
-		ServiceHealth:   core.NewServiceHealthTracker(),
-		RelayGrants:     relayGrantIssuer(logger, newRelayScopeSource(logger), env("IDENTITY_ADDR") == ""),
-		// Without identity-svc there is no console to approve a route in (the
-		// self-hosted build on static keys, or a local dev run), so routes keep
-		// taking effect by themselves, as documented for self-hosting. On the
-		// platform each org decides (MeshnetSettings.AutoApproveRoutes).
-		AutoApproveAllRoutes: env("IDENTITY_ADDR") == "",
+		DERP:                 derp,
+		Relays:               relays,
+		DefaultDERPHome:      derpHome,
+		Quota:                nodeQuota(logger),
+		Presence:             core.NewPresence(),
+		ServiceHealth:        core.NewServiceHealthTracker(),
+		RelayGrants:          relayGrantIssuer(logger, newRelayScopeSource(logger), env("IDENTITY_ADDR") == ""),
+		AutoApproveAllRoutes: autoApproveAll,
 		Logger:               logger,
 	}
 
@@ -163,6 +187,21 @@ func wire(logger *slog.Logger) (*core.Coordinator, core.Authenticator, error) {
 
 	// Self-hosted: no identity service. The coordinator mints its own keys
 	// (invites), kept in the database when there is one.
+	//
+	// Mesh ACL editing and peer connection audit logs are platform-only
+	// capabilities; self-hosted coordinators always run full-mesh (allow-all)
+	// with connection records disabled.
+	coord.Policy = core.AllowAllPolicy{}
+	coord.ACL = nil
+	coord.ACLRevisions = nil
+	coord.ConnRecords = nil
+	if ps, ok := nodes.(core.PlatformSettingStore); ok {
+		coord.PlatformSettings = ps
+	} else {
+		coord.PlatformSettings = core.NewMemPlatformSettingStore()
+	}
+	logger.Info("coord: self-hosted mode — mesh is allow-all; ACL and connection records are platform-only")
+
 	keys, durable := authKeyStore(nodes)
 	coord.AuthKeys = keys
 	auth, err := selfHostedAuth(logger, keys, durable)

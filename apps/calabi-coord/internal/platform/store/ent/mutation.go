@@ -3504,12 +3504,16 @@ type MeshNodeMutation struct {
 	addowner_user_id          *int64
 	device_fingerprint        *string
 	os                        *string
+	client_type               *string
+	app_version               *string
+	core_version              *string
 	block_incoming            *bool
 	tags_pinned               *bool
 	acl_portless              *bool
 	acl_icmp                  *bool
 	tags_json                 *string
 	approved                  *bool
+	mesh_disabled             *bool
 	disabled                  *bool
 	enrolled_by               *string
 	signed_out                *bool
@@ -4379,6 +4383,114 @@ func (m *MeshNodeMutation) ResetOs() {
 	m.os = nil
 }
 
+// SetClientType sets the "client_type" field.
+func (m *MeshNodeMutation) SetClientType(s string) {
+	m.client_type = &s
+}
+
+// ClientType returns the value of the "client_type" field in the mutation.
+func (m *MeshNodeMutation) ClientType() (r string, exists bool) {
+	v := m.client_type
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldClientType returns the old "client_type" field's value of the MeshNode entity.
+// If the MeshNode object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MeshNodeMutation) OldClientType(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldClientType is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldClientType requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldClientType: %w", err)
+	}
+	return oldValue.ClientType, nil
+}
+
+// ResetClientType resets all changes to the "client_type" field.
+func (m *MeshNodeMutation) ResetClientType() {
+	m.client_type = nil
+}
+
+// SetAppVersion sets the "app_version" field.
+func (m *MeshNodeMutation) SetAppVersion(s string) {
+	m.app_version = &s
+}
+
+// AppVersion returns the value of the "app_version" field in the mutation.
+func (m *MeshNodeMutation) AppVersion() (r string, exists bool) {
+	v := m.app_version
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAppVersion returns the old "app_version" field's value of the MeshNode entity.
+// If the MeshNode object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MeshNodeMutation) OldAppVersion(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAppVersion is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAppVersion requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAppVersion: %w", err)
+	}
+	return oldValue.AppVersion, nil
+}
+
+// ResetAppVersion resets all changes to the "app_version" field.
+func (m *MeshNodeMutation) ResetAppVersion() {
+	m.app_version = nil
+}
+
+// SetCoreVersion sets the "core_version" field.
+func (m *MeshNodeMutation) SetCoreVersion(s string) {
+	m.core_version = &s
+}
+
+// CoreVersion returns the value of the "core_version" field in the mutation.
+func (m *MeshNodeMutation) CoreVersion() (r string, exists bool) {
+	v := m.core_version
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCoreVersion returns the old "core_version" field's value of the MeshNode entity.
+// If the MeshNode object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MeshNodeMutation) OldCoreVersion(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCoreVersion is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCoreVersion requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCoreVersion: %w", err)
+	}
+	return oldValue.CoreVersion, nil
+}
+
+// ResetCoreVersion resets all changes to the "core_version" field.
+func (m *MeshNodeMutation) ResetCoreVersion() {
+	m.core_version = nil
+}
+
 // SetBlockIncoming sets the "block_incoming" field.
 func (m *MeshNodeMutation) SetBlockIncoming(b bool) {
 	m.block_incoming = &b
@@ -4608,6 +4720,42 @@ func (m *MeshNodeMutation) ResetApproved() {
 	m.approved = nil
 }
 
+// SetMeshDisabled sets the "mesh_disabled" field.
+func (m *MeshNodeMutation) SetMeshDisabled(b bool) {
+	m.mesh_disabled = &b
+}
+
+// MeshDisabled returns the value of the "mesh_disabled" field in the mutation.
+func (m *MeshNodeMutation) MeshDisabled() (r bool, exists bool) {
+	v := m.mesh_disabled
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldMeshDisabled returns the old "mesh_disabled" field's value of the MeshNode entity.
+// If the MeshNode object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MeshNodeMutation) OldMeshDisabled(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldMeshDisabled is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldMeshDisabled requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldMeshDisabled: %w", err)
+	}
+	return oldValue.MeshDisabled, nil
+}
+
+// ResetMeshDisabled resets all changes to the "mesh_disabled" field.
+func (m *MeshNodeMutation) ResetMeshDisabled() {
+	m.mesh_disabled = nil
+}
+
 // SetDisabled sets the "disabled" field.
 func (m *MeshNodeMutation) SetDisabled(b bool) {
 	m.disabled = &b
@@ -4822,7 +4970,7 @@ func (m *MeshNodeMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *MeshNodeMutation) Fields() []string {
-	fields := make([]string, 0, 31)
+	fields := make([]string, 0, 35)
 	if m.meshnet_id != nil {
 		fields = append(fields, meshnode.FieldMeshnetID)
 	}
@@ -4883,6 +5031,15 @@ func (m *MeshNodeMutation) Fields() []string {
 	if m.os != nil {
 		fields = append(fields, meshnode.FieldOs)
 	}
+	if m.client_type != nil {
+		fields = append(fields, meshnode.FieldClientType)
+	}
+	if m.app_version != nil {
+		fields = append(fields, meshnode.FieldAppVersion)
+	}
+	if m.core_version != nil {
+		fields = append(fields, meshnode.FieldCoreVersion)
+	}
 	if m.block_incoming != nil {
 		fields = append(fields, meshnode.FieldBlockIncoming)
 	}
@@ -4900,6 +5057,9 @@ func (m *MeshNodeMutation) Fields() []string {
 	}
 	if m.approved != nil {
 		fields = append(fields, meshnode.FieldApproved)
+	}
+	if m.mesh_disabled != nil {
+		fields = append(fields, meshnode.FieldMeshDisabled)
 	}
 	if m.disabled != nil {
 		fields = append(fields, meshnode.FieldDisabled)
@@ -4964,6 +5124,12 @@ func (m *MeshNodeMutation) Field(name string) (ent.Value, bool) {
 		return m.DeviceFingerprint()
 	case meshnode.FieldOs:
 		return m.Os()
+	case meshnode.FieldClientType:
+		return m.ClientType()
+	case meshnode.FieldAppVersion:
+		return m.AppVersion()
+	case meshnode.FieldCoreVersion:
+		return m.CoreVersion()
 	case meshnode.FieldBlockIncoming:
 		return m.BlockIncoming()
 	case meshnode.FieldTagsPinned:
@@ -4976,6 +5142,8 @@ func (m *MeshNodeMutation) Field(name string) (ent.Value, bool) {
 		return m.TagsJSON()
 	case meshnode.FieldApproved:
 		return m.Approved()
+	case meshnode.FieldMeshDisabled:
+		return m.MeshDisabled()
 	case meshnode.FieldDisabled:
 		return m.Disabled()
 	case meshnode.FieldEnrolledBy:
@@ -5035,6 +5203,12 @@ func (m *MeshNodeMutation) OldField(ctx context.Context, name string) (ent.Value
 		return m.OldDeviceFingerprint(ctx)
 	case meshnode.FieldOs:
 		return m.OldOs(ctx)
+	case meshnode.FieldClientType:
+		return m.OldClientType(ctx)
+	case meshnode.FieldAppVersion:
+		return m.OldAppVersion(ctx)
+	case meshnode.FieldCoreVersion:
+		return m.OldCoreVersion(ctx)
 	case meshnode.FieldBlockIncoming:
 		return m.OldBlockIncoming(ctx)
 	case meshnode.FieldTagsPinned:
@@ -5047,6 +5221,8 @@ func (m *MeshNodeMutation) OldField(ctx context.Context, name string) (ent.Value
 		return m.OldTagsJSON(ctx)
 	case meshnode.FieldApproved:
 		return m.OldApproved(ctx)
+	case meshnode.FieldMeshDisabled:
+		return m.OldMeshDisabled(ctx)
 	case meshnode.FieldDisabled:
 		return m.OldDisabled(ctx)
 	case meshnode.FieldEnrolledBy:
@@ -5206,6 +5382,27 @@ func (m *MeshNodeMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetOs(v)
 		return nil
+	case meshnode.FieldClientType:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetClientType(v)
+		return nil
+	case meshnode.FieldAppVersion:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAppVersion(v)
+		return nil
+	case meshnode.FieldCoreVersion:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCoreVersion(v)
+		return nil
 	case meshnode.FieldBlockIncoming:
 		v, ok := value.(bool)
 		if !ok {
@@ -5247,6 +5444,13 @@ func (m *MeshNodeMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetApproved(v)
+		return nil
+	case meshnode.FieldMeshDisabled:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetMeshDisabled(v)
 		return nil
 	case meshnode.FieldDisabled:
 		v, ok := value.(bool)
@@ -5428,6 +5632,15 @@ func (m *MeshNodeMutation) ResetField(name string) error {
 	case meshnode.FieldOs:
 		m.ResetOs()
 		return nil
+	case meshnode.FieldClientType:
+		m.ResetClientType()
+		return nil
+	case meshnode.FieldAppVersion:
+		m.ResetAppVersion()
+		return nil
+	case meshnode.FieldCoreVersion:
+		m.ResetCoreVersion()
+		return nil
 	case meshnode.FieldBlockIncoming:
 		m.ResetBlockIncoming()
 		return nil
@@ -5445,6 +5658,9 @@ func (m *MeshNodeMutation) ResetField(name string) error {
 		return nil
 	case meshnode.FieldApproved:
 		m.ResetApproved()
+		return nil
+	case meshnode.FieldMeshDisabled:
+		m.ResetMeshDisabled()
 		return nil
 	case meshnode.FieldDisabled:
 		m.ResetDisabled()

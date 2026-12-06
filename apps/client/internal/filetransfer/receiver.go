@@ -39,6 +39,7 @@ type Offer struct {
 type Transfer struct {
 	Clipboard        bool   `json:"clipboard,omitempty"`
 	CreatedUnixMs    int64  `json:"created_unix_ms,omitempty"`
+	CompletedUnixMs  int64  `json:"completed_unix_ms,omitempty"`
 	PauseSupported   bool   `json:"pause_supported,omitempty"`
 	StopReason       string `json:"stop_reason,omitempty"`
 	RateBps          int64  `json:"rate_bps,omitempty"`
@@ -676,6 +677,7 @@ func (r *Receiver) commit(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	s.State, s.StoredName = "completed", name
+	s.CompletedUnixMs = time.Now().UnixMilli()
 	s.RateBps = 0
 	s.RemainingSeconds = 0
 	if err := r.persist(s); err != nil {

@@ -254,6 +254,7 @@ func (c *Core) handleJoin(w http.ResponseWriter, r *http.Request) {
 	defer conn.Close()
 	reg, err := mesh.NewCoordClient(conn).Register(ctx, mesh.RegisterParams{
 		AuthKey: inv.Key, NodeKey: priv.Public(), NodePrivate: priv, Name: c.loadSettings().DeviceName,
+		ClientType: "mobile", AppVersion: c.cfg.AppVersion, CoreVersion: CoreVersion,
 	})
 	if err != nil {
 		switch status.Code(err) {

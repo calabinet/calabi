@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net"
 	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -109,6 +110,8 @@ type Client struct {
 	// device, when set, is how this session signs in to an edge of its
 	// self-hosted coordinator instead of with token (SetDeviceCredential).
 	device *DeviceCredential
+	// platformDevice is set once the platform has registered this key.
+	platformDevice *PlatformDeviceKey
 
 	// lastInbound is the unix-nano time of the last frame READ from the edge.
 	//
@@ -229,6 +232,18 @@ type DeviceCredential struct {
 	NodePriv [meshproto.KeyLen]byte
 }
 
+type PlatformDeviceKey struct {
+	NodeKey  meshproto.NodeKey
+	NodePriv [meshproto.KeyLen]byte
+}
+
+// SetPlatformDeviceKey enables proof of the registered key alongside the token.
+func (c *Client) SetPlatformDeviceKey(key PlatformDeviceKey) {
+	c.mu.Lock()
+	c.platformDevice = &key
+	c.mu.Unlock()
+}
+
 // SetDeviceCredential makes Handshake sign in with cred instead of a token.
 // Call before Handshake.
 func (c *Client) SetDeviceCredential(cred DeviceCredential) {
@@ -302,6 +317,9 @@ func (c *Client) AttachProxyResolver(r ProxyRegistry) {
 
 // Handshake completes HELLO + AUTH against the edge node.
 func (c *Client) Handshake(ctx context.Context) error {
+	c.mu.Lock()
+	devID, device, platformDevice := c.deviceID, c.device, c.platformDevice
+	c.mu.Unlock()
 	hello := &proto.HelloRequest{
 		ProtocolMajor: uint32(proto.CurrentMajor),
 		ClientVersion: "calabi/0.1.0-m3-sprint2",
@@ -309,6 +327,9 @@ func (c *Client) Handshake(ctx context.Context) error {
 		Arch:          runtime.GOARCH,
 		Ts:            time.Now().UnixMilli(),
 		Features:      []string{"http", "tcp", "udp", "sni"},
+	}
+	if platformDevice != nil {
+		hello.Features = append(hello.Features, proto.FeaturePlatformDeviceProof)
 	}
 	if err := c.ctrl.WritePayload(proto.FrameHello, hello); err != nil {
 		return fmt.Errorf("send HELLO: %w", err)
@@ -332,15 +353,22 @@ func (c *Client) Handshake(ctx context.Context) error {
 		"server_id", ack.ServerID, "region", ack.Region,
 		"heartbeat_ms", ack.HeartbeatIntervalMs)
 
-	c.mu.Lock()
-	devID, device := c.deviceID, c.device
-	c.mu.Unlock()
 	auth := &proto.AuthRequest{
 		Token:      c.token,
 		ClientName: c.clientNm,
 		DeviceID:   devID,
 	}
 	switch {
+	case platformDevice != nil:
+		if !slices.Contains(ack.Features, proto.FeaturePlatformDeviceProof) {
+			return errors.New("edge does not support platform device authentication")
+		}
+		ch, err := meshproto.ParseEdgeChallenge(ack.AuthChallenge)
+		if err != nil {
+			return fmt.Errorf("HELLO_ACK: %w", err)
+		}
+		auth.DevicePublicKey = platformDevice.NodeKey.String()
+		auth.Proof = meshproto.SealEdgeProof(ch, platformDevice.NodeKey, platformDevice.NodePriv)
 	case len(ack.AuthChallenge) > 0 && device == nil:
 		return errors.New("this edge accepts devices of its self-hosted coordinator only, and this client has not joined one")
 	case len(ack.AuthChallenge) > 0:

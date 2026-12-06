@@ -303,8 +303,12 @@ type RegisterNodeRequest struct {
 	// newer clients retain existing legacy aliases without requesting new ones.
 	HostAliasesSupported *bool    `protobuf:"varint,16,opt,name=host_aliases_supported,json=hostAliasesSupported,proto3,oneof" json:"host_aliases_supported,omitempty"`
 	HostAliasRequests    []string `protobuf:"bytes,17,rep,name=host_alias_requests,json=hostAliasRequests,proto3" json:"host_alias_requests,omitempty"` // IPv4 /32 within advertised routes
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// Optional display metadata. Absent on legacy clients.
+	ClientType    string `protobuf:"bytes,18,opt,name=client_type,json=clientType,proto3" json:"client_type,omitempty"`
+	AppVersion    string `protobuf:"bytes,19,opt,name=app_version,json=appVersion,proto3" json:"app_version,omitempty"`
+	CoreVersion   string `protobuf:"bytes,20,opt,name=core_version,json=coreVersion,proto3" json:"core_version,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RegisterNodeRequest) Reset() {
@@ -454,6 +458,27 @@ func (x *RegisterNodeRequest) GetHostAliasRequests() []string {
 		return x.HostAliasRequests
 	}
 	return nil
+}
+
+func (x *RegisterNodeRequest) GetClientType() string {
+	if x != nil {
+		return x.ClientType
+	}
+	return ""
+}
+
+func (x *RegisterNodeRequest) GetAppVersion() string {
+	if x != nil {
+		return x.AppVersion
+	}
+	return ""
+}
+
+func (x *RegisterNodeRequest) GetCoreVersion() string {
+	if x != nil {
+		return x.CoreVersion
+	}
+	return ""
 }
 
 // DeclaredService is one entry of RegisterNodeRequest.declared_services.
@@ -3136,7 +3161,10 @@ type Peer struct {
 	// The peer's platform, as it reported at registration ("windows", "linux",
 	// "darwin"). Empty from a node that enrolled before this was collected —
 	// render nothing then, not "unknown", which reads as a finding.
-	Os            string `protobuf:"bytes,10,opt,name=os,proto3" json:"os,omitempty"`
+	Os string `protobuf:"bytes,10,opt,name=os,proto3" json:"os,omitempty"`
+	// Active stand-in address mappings for routes advertised by this peer.
+	// Display metadata only: WireGuard cryptokey routing still uses allowed_ips.
+	SubnetAliases []*SubnetAlias `protobuf:"bytes,17,rep,name=subnet_aliases,json=subnetAliases,proto3" json:"subnet_aliases,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3281,6 +3309,13 @@ func (x *Peer) GetOs() string {
 		return x.Os
 	}
 	return ""
+}
+
+func (x *Peer) GetSubnetAliases() []*SubnetAlias {
+	if x != nil {
+		return x.SubnetAliases
+	}
+	return nil
 }
 
 // PeerService is what one peer publishes about a service it offers: the three
@@ -3790,7 +3825,7 @@ const file_meshpb_coord_proto_rawDesc = "" +
 	"\x19UpdateFileTransferRequest\x12#\n" +
 	"\rsession_token\x18\x01 \x01(\tR\fsessionToken\x124\n" +
 	"\x04info\x18\x02 \x01(\v2 .calabi.mesh.v1.FileTransferInfoR\x04info\"\x1c\n" +
-	"\x1aUpdateFileTransferResponse\"\xd4\x05\n" +
+	"\x1aUpdateFileTransferResponse\"\xb9\x06\n" +
 	"\x13RegisterNodeRequest\x12\x19\n" +
 	"\bnode_key\x18\x01 \x01(\tR\anodeKey\x12\x1b\n" +
 	"\tdisco_key\x18\x02 \x01(\tR\bdiscoKey\x12\x12\n" +
@@ -3809,7 +3844,12 @@ const file_meshpb_coord_proto_rawDesc = "" +
 	"\x0eblock_incoming\x18\x0e \x01(\bH\x00R\rblockIncoming\x88\x01\x01\x12\x17\n" +
 	"\anode_id\x18\x0f \x01(\x03R\x06nodeId\x129\n" +
 	"\x16host_aliases_supported\x18\x10 \x01(\bH\x01R\x14hostAliasesSupported\x88\x01\x01\x12.\n" +
-	"\x13host_alias_requests\x18\x11 \x03(\tR\x11hostAliasRequestsB\x11\n" +
+	"\x13host_alias_requests\x18\x11 \x03(\tR\x11hostAliasRequests\x12\x1f\n" +
+	"\vclient_type\x18\x12 \x01(\tR\n" +
+	"clientType\x12\x1f\n" +
+	"\vapp_version\x18\x13 \x01(\tR\n" +
+	"appVersion\x12!\n" +
+	"\fcore_version\x18\x14 \x01(\tR\vcoreVersionB\x11\n" +
 	"\x0f_block_incomingB\x19\n" +
 	"\x17_host_aliases_supported\"{\n" +
 	"\x0fDeclaredService\x12\x12\n" +
@@ -4002,7 +4042,7 @@ const file_meshpb_coord_proto_rawDesc = "" +
 	"\tPortRange\x12\x14\n" +
 	"\x05first\x18\x01 \x01(\rR\x05first\x12\x12\n" +
 	"\x04last\x18\x02 \x01(\rR\x04last\x12\x14\n" +
-	"\x05proto\x18\x03 \x01(\tR\x05proto\"\xe3\x04\n" +
+	"\x05proto\x18\x03 \x01(\tR\x05proto\"\xa7\x05\n" +
 	"\x04Peer\x12\x1d\n" +
 	"\n" +
 	"same_owner\x18\f \x01(\bR\tsameOwner\x12,\n" +
@@ -4022,7 +4062,8 @@ const file_meshpb_coord_proto_rawDesc = "" +
 	"\x04name\x18\b \x01(\tR\x04name\x127\n" +
 	"\bservices\x18\t \x03(\v2\x1b.calabi.mesh.v1.PeerServiceR\bservices\x12\x0e\n" +
 	"\x02os\x18\n" +
-	" \x01(\tR\x02os\"K\n" +
+	" \x01(\tR\x02os\x12B\n" +
+	"\x0esubnet_aliases\x18\x11 \x03(\v2\x1b.calabi.mesh.v1.SubnetAliasR\rsubnetAliases\"K\n" +
 	"\vPeerService\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05proto\x18\x02 \x01(\tR\x05proto\x12\x12\n" +
@@ -4159,46 +4200,47 @@ var file_meshpb_coord_proto_depIdxs = []int32{
 	40, // 18: calabi.mesh.v1.FilterRule.dst_ports:type_name -> calabi.mesh.v1.PortRange
 	0,  // 19: calabi.mesh.v1.Peer.file_transfer:type_name -> calabi.mesh.v1.FileTransferInfo
 	42, // 20: calabi.mesh.v1.Peer.services:type_name -> calabi.mesh.v1.PeerService
-	44, // 21: calabi.mesh.v1.DERPMap.regions:type_name -> calabi.mesh.v1.DERPRegion
-	45, // 22: calabi.mesh.v1.DERPRegion.nodes:type_name -> calabi.mesh.v1.DERPNode
-	46, // 23: calabi.mesh.v1.DERPNode.tls:type_name -> calabi.mesh.v1.DERPNodeTLS
-	47, // 24: calabi.mesh.v1.Coordinator.ReportRdpCertificate:input_type -> calabi.mesh.v1.ReportRdpCertificateRequest
-	1,  // 25: calabi.mesh.v1.Coordinator.UpdateFileTransfer:input_type -> calabi.mesh.v1.UpdateFileTransferRequest
-	3,  // 26: calabi.mesh.v1.Coordinator.RegisterNode:input_type -> calabi.mesh.v1.RegisterNodeRequest
-	6,  // 27: calabi.mesh.v1.Coordinator.GetRegisterChallenge:input_type -> calabi.mesh.v1.GetRegisterChallengeRequest
-	7,  // 28: calabi.mesh.v1.Coordinator.SignOut:input_type -> calabi.mesh.v1.SignOutRequest
-	9,  // 29: calabi.mesh.v1.Coordinator.ListNodes:input_type -> calabi.mesh.v1.ListNodesRequest
-	13, // 30: calabi.mesh.v1.Coordinator.ReportTunnels:input_type -> calabi.mesh.v1.ReportTunnelsRequest
-	15, // 31: calabi.mesh.v1.Coordinator.ListTunnels:input_type -> calabi.mesh.v1.ListTunnelsRequest
-	18, // 32: calabi.mesh.v1.Coordinator.GetUsage:input_type -> calabi.mesh.v1.GetUsageRequest
-	22, // 33: calabi.mesh.v1.Coordinator.OpenViewSession:input_type -> calabi.mesh.v1.OpenViewSessionRequest
-	24, // 34: calabi.mesh.v1.Coordinator.GetEdgeAccess:input_type -> calabi.mesh.v1.GetEdgeAccessRequest
-	36, // 35: calabi.mesh.v1.Coordinator.PullNetMap:input_type -> calabi.mesh.v1.PullNetMapRequest
-	49, // 36: calabi.mesh.v1.Coordinator.ReportEndpoints:input_type -> calabi.mesh.v1.ReportEndpointsRequest
-	29, // 37: calabi.mesh.v1.Coordinator.UpdateNodeDeclarations:input_type -> calabi.mesh.v1.UpdateNodeDeclarationsRequest
-	34, // 38: calabi.mesh.v1.Coordinator.ReportServiceHealth:input_type -> calabi.mesh.v1.ReportServiceHealthRequest
-	32, // 39: calabi.mesh.v1.Coordinator.ReportConnections:input_type -> calabi.mesh.v1.ReportConnectionsRequest
-	48, // 40: calabi.mesh.v1.Coordinator.ReportRdpCertificate:output_type -> calabi.mesh.v1.ReportRdpCertificateResponse
-	2,  // 41: calabi.mesh.v1.Coordinator.UpdateFileTransfer:output_type -> calabi.mesh.v1.UpdateFileTransferResponse
-	5,  // 42: calabi.mesh.v1.Coordinator.RegisterNode:output_type -> calabi.mesh.v1.RegisterNodeResponse
-	27, // 43: calabi.mesh.v1.Coordinator.GetRegisterChallenge:output_type -> calabi.mesh.v1.GetRegisterChallengeResponse
-	8,  // 44: calabi.mesh.v1.Coordinator.SignOut:output_type -> calabi.mesh.v1.SignOutResponse
-	10, // 45: calabi.mesh.v1.Coordinator.ListNodes:output_type -> calabi.mesh.v1.ListNodesResponse
-	14, // 46: calabi.mesh.v1.Coordinator.ReportTunnels:output_type -> calabi.mesh.v1.ReportTunnelsResponse
-	16, // 47: calabi.mesh.v1.Coordinator.ListTunnels:output_type -> calabi.mesh.v1.ListTunnelsResponse
-	19, // 48: calabi.mesh.v1.Coordinator.GetUsage:output_type -> calabi.mesh.v1.GetUsageResponse
-	23, // 49: calabi.mesh.v1.Coordinator.OpenViewSession:output_type -> calabi.mesh.v1.OpenViewSessionResponse
-	25, // 50: calabi.mesh.v1.Coordinator.GetEdgeAccess:output_type -> calabi.mesh.v1.GetEdgeAccessResponse
-	37, // 51: calabi.mesh.v1.Coordinator.PullNetMap:output_type -> calabi.mesh.v1.NetMap
-	50, // 52: calabi.mesh.v1.Coordinator.ReportEndpoints:output_type -> calabi.mesh.v1.ReportEndpointsResponse
-	30, // 53: calabi.mesh.v1.Coordinator.UpdateNodeDeclarations:output_type -> calabi.mesh.v1.UpdateNodeDeclarationsResponse
-	35, // 54: calabi.mesh.v1.Coordinator.ReportServiceHealth:output_type -> calabi.mesh.v1.ReportServiceHealthResponse
-	33, // 55: calabi.mesh.v1.Coordinator.ReportConnections:output_type -> calabi.mesh.v1.ReportConnectionsResponse
-	40, // [40:56] is the sub-list for method output_type
-	24, // [24:40] is the sub-list for method input_type
-	24, // [24:24] is the sub-list for extension type_name
-	24, // [24:24] is the sub-list for extension extendee
-	0,  // [0:24] is the sub-list for field type_name
+	38, // 21: calabi.mesh.v1.Peer.subnet_aliases:type_name -> calabi.mesh.v1.SubnetAlias
+	44, // 22: calabi.mesh.v1.DERPMap.regions:type_name -> calabi.mesh.v1.DERPRegion
+	45, // 23: calabi.mesh.v1.DERPRegion.nodes:type_name -> calabi.mesh.v1.DERPNode
+	46, // 24: calabi.mesh.v1.DERPNode.tls:type_name -> calabi.mesh.v1.DERPNodeTLS
+	47, // 25: calabi.mesh.v1.Coordinator.ReportRdpCertificate:input_type -> calabi.mesh.v1.ReportRdpCertificateRequest
+	1,  // 26: calabi.mesh.v1.Coordinator.UpdateFileTransfer:input_type -> calabi.mesh.v1.UpdateFileTransferRequest
+	3,  // 27: calabi.mesh.v1.Coordinator.RegisterNode:input_type -> calabi.mesh.v1.RegisterNodeRequest
+	6,  // 28: calabi.mesh.v1.Coordinator.GetRegisterChallenge:input_type -> calabi.mesh.v1.GetRegisterChallengeRequest
+	7,  // 29: calabi.mesh.v1.Coordinator.SignOut:input_type -> calabi.mesh.v1.SignOutRequest
+	9,  // 30: calabi.mesh.v1.Coordinator.ListNodes:input_type -> calabi.mesh.v1.ListNodesRequest
+	13, // 31: calabi.mesh.v1.Coordinator.ReportTunnels:input_type -> calabi.mesh.v1.ReportTunnelsRequest
+	15, // 32: calabi.mesh.v1.Coordinator.ListTunnels:input_type -> calabi.mesh.v1.ListTunnelsRequest
+	18, // 33: calabi.mesh.v1.Coordinator.GetUsage:input_type -> calabi.mesh.v1.GetUsageRequest
+	22, // 34: calabi.mesh.v1.Coordinator.OpenViewSession:input_type -> calabi.mesh.v1.OpenViewSessionRequest
+	24, // 35: calabi.mesh.v1.Coordinator.GetEdgeAccess:input_type -> calabi.mesh.v1.GetEdgeAccessRequest
+	36, // 36: calabi.mesh.v1.Coordinator.PullNetMap:input_type -> calabi.mesh.v1.PullNetMapRequest
+	49, // 37: calabi.mesh.v1.Coordinator.ReportEndpoints:input_type -> calabi.mesh.v1.ReportEndpointsRequest
+	29, // 38: calabi.mesh.v1.Coordinator.UpdateNodeDeclarations:input_type -> calabi.mesh.v1.UpdateNodeDeclarationsRequest
+	34, // 39: calabi.mesh.v1.Coordinator.ReportServiceHealth:input_type -> calabi.mesh.v1.ReportServiceHealthRequest
+	32, // 40: calabi.mesh.v1.Coordinator.ReportConnections:input_type -> calabi.mesh.v1.ReportConnectionsRequest
+	48, // 41: calabi.mesh.v1.Coordinator.ReportRdpCertificate:output_type -> calabi.mesh.v1.ReportRdpCertificateResponse
+	2,  // 42: calabi.mesh.v1.Coordinator.UpdateFileTransfer:output_type -> calabi.mesh.v1.UpdateFileTransferResponse
+	5,  // 43: calabi.mesh.v1.Coordinator.RegisterNode:output_type -> calabi.mesh.v1.RegisterNodeResponse
+	27, // 44: calabi.mesh.v1.Coordinator.GetRegisterChallenge:output_type -> calabi.mesh.v1.GetRegisterChallengeResponse
+	8,  // 45: calabi.mesh.v1.Coordinator.SignOut:output_type -> calabi.mesh.v1.SignOutResponse
+	10, // 46: calabi.mesh.v1.Coordinator.ListNodes:output_type -> calabi.mesh.v1.ListNodesResponse
+	14, // 47: calabi.mesh.v1.Coordinator.ReportTunnels:output_type -> calabi.mesh.v1.ReportTunnelsResponse
+	16, // 48: calabi.mesh.v1.Coordinator.ListTunnels:output_type -> calabi.mesh.v1.ListTunnelsResponse
+	19, // 49: calabi.mesh.v1.Coordinator.GetUsage:output_type -> calabi.mesh.v1.GetUsageResponse
+	23, // 50: calabi.mesh.v1.Coordinator.OpenViewSession:output_type -> calabi.mesh.v1.OpenViewSessionResponse
+	25, // 51: calabi.mesh.v1.Coordinator.GetEdgeAccess:output_type -> calabi.mesh.v1.GetEdgeAccessResponse
+	37, // 52: calabi.mesh.v1.Coordinator.PullNetMap:output_type -> calabi.mesh.v1.NetMap
+	50, // 53: calabi.mesh.v1.Coordinator.ReportEndpoints:output_type -> calabi.mesh.v1.ReportEndpointsResponse
+	30, // 54: calabi.mesh.v1.Coordinator.UpdateNodeDeclarations:output_type -> calabi.mesh.v1.UpdateNodeDeclarationsResponse
+	35, // 55: calabi.mesh.v1.Coordinator.ReportServiceHealth:output_type -> calabi.mesh.v1.ReportServiceHealthResponse
+	33, // 56: calabi.mesh.v1.Coordinator.ReportConnections:output_type -> calabi.mesh.v1.ReportConnectionsResponse
+	41, // [41:57] is the sub-list for method output_type
+	25, // [25:41] is the sub-list for method input_type
+	25, // [25:25] is the sub-list for extension type_name
+	25, // [25:25] is the sub-list for extension extendee
+	0,  // [0:25] is the sub-list for field type_name
 }
 
 func init() { file_meshpb_coord_proto_init() }

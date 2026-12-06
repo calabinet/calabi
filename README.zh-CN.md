@@ -94,9 +94,10 @@ Calabi 做两件事，都跑在你自己的服务器上：
 |---|---|---|
 | `calabi` | 客户端——开端点、加入组网、提供本地 Web 控制台 | 你的笔记本、服务器、树莓派 |
 | `calabi-edge` | 数据面。`role: tunnel` 接收发往端点的请求；`role: mesh` 是组网中继 + STUN 探测；`role: both` 两者都做 | 你的设备和调用方都能连到的主机 |
-| `calabi-coord` | 协调器——每台设备的身份：邀请、设备登记、地址分配、ACL；告诉设备边缘节点在哪、签发边缘节点认的凭证 | 一台你的设备能连到的主机 |
+| `calabi-coord` | 协调器——每台设备的身份：邀请、设备登记、地址分配；告诉设备边缘节点在哪、签发边缘节点认的凭证 | 一台你的设备能连到的主机 |
+| `calabi-manager` | 可选浏览器管理台，管理设备、路由审批、服务、端点和邀请 | 与协调器部署在同一主机 |
 
-三个程序都是纯 Go、`CGO_ENABLED=0`、无运行时依赖。`calabi-coord` 和 `calabi-edge` 合起来是你的
+四个程序都是纯 Go、`CGO_ENABLED=0`、无运行时依赖。`calabi-coord` 和 `calabi-edge` 合起来是你的
 服务器，客户端跑在每台设备上。
 
 ---
@@ -136,7 +137,7 @@ Calabi 做两件事，都跑在你自己的服务器上：
   各平台都可用。
 - **每台设备一个开关**——`calabi mesh down`（或在控制台里）让设备退出组网，端点照常运行；
   `calabi mesh up` 再加回来。
-- **ACL**——一个 JSON 策略文件，用分组和规则描述谁能访问谁的哪些端口。改了会重新加载；文件写坏时拒绝所有流量。
+- **自建组网访问**——已入网设备默认全互通，路由发布可由管理员单独审批；组网 ACL 和连接审计为平台版能力。
 - **子网路由与出口设备**——把某台设备背后的局域网共享给整个组网，或者让一台设备的流量经你自己网络里的一台机器出去，留在你管的网络后面。
   Linux 设备可以共享子网、当出口设备，转发自动配好；各平台的设备都能使用它们。
 - **按天区分直连与中继**——本地控制台把组网流量分成「直连」和「中继」两条统计，
@@ -166,7 +167,7 @@ Calabi 做两件事，都跑在你自己的服务器上：
 需要 Go 1.25+。
 
 ```bash
-make build          # → bin/calabi, bin/calabi-edge, bin/calabi-coord
+make build          # → bin/calabi, bin/calabi-edge, bin/calabi-coord, bin/calabi-manager
 ```
 
 Linux/macOS 也可以直接编：
@@ -175,6 +176,7 @@ Linux/macOS 也可以直接编：
 ( cd apps/client       && go build -o calabi       ./cmd/calabi )
 ( cd apps/calabi-edge  && go build -o calabi-edge  ./cmd/calabi-edge )
 ( cd apps/calabi-coord && go build -o calabi-coord ./cmd/calabi-coord )
+( cd apps/calabi-manager && go build -o calabi-manager ./cmd/calabi-manager )
 ```
 
 `make build` 在 Windows 上会自动加 `.exe`。交叉编译：
@@ -186,10 +188,11 @@ Windows 上在仓库根目录使用 PowerShell 7 的构建保护入口：
 pwsh -NoProfile -File scripts/dev/build.ps1 go build -o bin/calabi.exe ./apps/client/cmd/calabi
 pwsh -NoProfile -File scripts/dev/build.ps1 go build -o bin/calabi-edge.exe ./apps/calabi-edge/cmd/calabi-edge
 pwsh -NoProfile -File scripts/dev/build.ps1 go build -o bin/calabi-coord.exe ./apps/calabi-coord/cmd/calabi-coord
+pwsh -NoProfile -File scripts/dev/build.ps1 go build -o bin/calabi-manager.exe ./apps/calabi-manager/cmd/calabi-manager
 ```
 
-每个版本也提供这三个程序的现成二进制，各 7 个平台（`calabi-coord` 从 1.13 起），三个程序也各有
-Docker 镜像：`calabinet/calabi`、`calabinet/calabi-edge`、`calabinet/calabi-coord`。它们都从这个仓库
+每个版本提供四个程序的现成二进制，各 7 个平台（`calabi-manager` 从 2.13.0 起），也各有
+Docker 镜像：`calabinet/calabi`、`calabinet/calabi-edge`、`calabinet/calabi-coord`、`calabinet/calabi-manager`。它们都从这个仓库
 编译，见[下文](#发布产物以及怎么自己验证它)。
 
 ### 客户端仓库导航
@@ -197,7 +200,7 @@ Docker 镜像：`calabinet/calabi`、`calabinet/calabi-edge`、`calabinet/calabi
 <!-- &#8288; 防止 GitHub 渲染表格时把短列折成一字一行。 -->
 | 仓&#8288;库 | 提&#8288;供&#8288;内&#8288;容 |
 |---|---|
-| **[calabi](https://github.com/calabinet/calabi)** | 核心 CLI/守护进程（`calabi`）、边缘节点（`calabi-edge`）、协调器（`calabi-coord`）与本地 Web 控制台（本仓） |
+| **[calabi](https://github.com/calabinet/calabi)** | 核心 CLI/守护进程（`calabi`）、边缘节点（`calabi-edge`）、协调器（`calabi-coord`）、自建管理台（`calabi-manager`）与本地 Web 控制台（本仓） |
 | **[calabi-desktop](https://github.com/calabinet/calabi-desktop)** | Windows 与 macOS 原生桌面客户端（系统托盘、系统服务、RDP、SSH/SFTP、文件传送） |
 | **[calabi-android](https://github.com/calabinet/calabi-android)** | Android 原生客户端（组网、文件传送、移动端 RDP 远程桌面） |
 | **[calabi-openwrt](https://github.com/calabinet/calabi-openwrt)** | OpenWrt 软件包与 LuCI 管理界面（组网、子网路由、本地服务接入） |

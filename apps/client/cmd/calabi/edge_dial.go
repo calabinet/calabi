@@ -7,6 +7,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/calabinet/calabi/apps/client/internal/creds"
 	"github.com/calabinet/calabi/apps/client/internal/mesh"
 	"github.com/calabinet/calabi/apps/client/internal/selfhosted"
 	"github.com/calabinet/calabi/apps/client/internal/session"
@@ -137,14 +138,37 @@ func explainEdgeAccess(err error, coord string) string {
 
 // newSession starts the session on this edge. Call keepFresh once it has
 // signed in.
-func (e *oneShotEdge) newSession(logger *slog.Logger, name string) *session.Client {
+func (e *oneShotEdge) newSession(logger *slog.Logger, name string) (*session.Client, error) {
 	cli := session.New(logger, e.mux, e.token, name)
 	if e.device != nil {
 		cli.SetDeviceCredential(*e.device)
 	} else {
-		cli.SetDeviceID(resolveDeviceID())
+		if err := configurePlatformSession(cli); err != nil {
+			return nil, err
+		}
 	}
-	return cli
+	return cli, nil
+}
+
+func configurePlatformSession(cli *session.Client) error {
+	cfg, _ := creds.Load()
+	if cfg == nil {
+		return nil
+	}
+	cli.SetDeviceID(cfg.DeviceID)
+	if cfg.DeviceAccessPublicKey == "" {
+		return nil
+	}
+	key, err := mesh.LoadKey(defaultMeshKeyPath())
+	if err != nil {
+		return fmt.Errorf("read registered device key: %w", err)
+	}
+	publicKey := key.Public()
+	if publicKey.String() != cfg.DeviceAccessPublicKey {
+		return fmt.Errorf("local device key does not match the platform registration")
+	}
+	cli.SetPlatformDeviceKey(session.PlatformDeviceKey{NodeKey: publicKey, NodePriv: key})
+	return nil
 }
 
 // keepFresh renews a self-hosted grant for as long as ctx lives; nothing on

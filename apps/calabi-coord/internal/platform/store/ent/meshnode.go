@@ -57,6 +57,12 @@ type MeshNode struct {
 	DeviceFingerprint string `json:"device_fingerprint,omitempty"`
 	// platform the daemon's runtime reported at registration (windows/linux/darwin). A claim, display only. Empty for nodes enrolled before it was collected — render nothing, not "unknown"
 	Os string `json:"os,omitempty"`
+	// ClientType holds the value of the "client_type" field.
+	ClientType string `json:"client_type,omitempty"`
+	// AppVersion holds the value of the "app_version" field.
+	AppVersion string `json:"app_version,omitempty"`
+	// CoreVersion holds the value of the "core_version" field.
+	CoreVersion string `json:"core_version,omitempty"`
 	// the machine's OWN 'refuse all inbound connections' switch, as it last reported. NULLABLE on purpose: null = this daemon is too old to say, which must not read as a positive 'accepts connections'. Reported state only — enforcement is entirely local to the node
 	BlockIncoming *bool `json:"block_incoming,omitempty"`
 	// an admin set the tags in the console; re-registration must not overwrite them from the auth key
@@ -69,6 +75,8 @@ type MeshNode struct {
 	TagsJSON string `json:"tags_json,omitempty"`
 	// device approval: false = enrolled but not yet allowed to reach anything. Defaults TRUE so enabling approval never retroactively parks existing nodes
 	Approved bool `json:"approved,omitempty"`
+	// self-hosted mesh suspension, independent of device and endpoint authorization
+	MeshDisabled bool `json:"mesh_disabled,omitempty"`
 	// admin kill switch: dropped from netmaps + refused on re-register
 	Disabled bool `json:"disabled,omitempty"`
 	// principal of the auth key the node last enrolled with (user:<id> / apikey:<id>; empty for a self-hosted key); rechecked on re-registration by proof alone
@@ -87,11 +95,11 @@ func (*MeshNode) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case meshnode.FieldNamePinned, meshnode.FieldRoutesReviewed, meshnode.FieldBlockIncoming, meshnode.FieldTagsPinned, meshnode.FieldACLPortless, meshnode.FieldACLIcmp, meshnode.FieldApproved, meshnode.FieldDisabled, meshnode.FieldSignedOut:
+		case meshnode.FieldNamePinned, meshnode.FieldRoutesReviewed, meshnode.FieldBlockIncoming, meshnode.FieldTagsPinned, meshnode.FieldACLPortless, meshnode.FieldACLIcmp, meshnode.FieldApproved, meshnode.FieldMeshDisabled, meshnode.FieldDisabled, meshnode.FieldSignedOut:
 			values[i] = new(sql.NullBool)
 		case meshnode.FieldID, meshnode.FieldMeshnetID, meshnode.FieldOwnerUserID:
 			values[i] = new(sql.NullInt64)
-		case meshnode.FieldNodeKey, meshnode.FieldName, meshnode.FieldHostName, meshnode.FieldDiscoKey, meshnode.FieldOverlay, meshnode.FieldDerpHome, meshnode.FieldEndpointsJSON, meshnode.FieldAdvertisedRoutesJSON, meshnode.FieldApprovedRoutesJSON, meshnode.FieldRealRoutesJSON, meshnode.FieldHostAliasRequestsJSON, meshnode.FieldApprovedAliasHostsJSON, meshnode.FieldAliasedRoutesJSON, meshnode.FieldRouteAliasesJSON, meshnode.FieldDeviceFingerprint, meshnode.FieldOs, meshnode.FieldTagsJSON, meshnode.FieldEnrolledBy:
+		case meshnode.FieldNodeKey, meshnode.FieldName, meshnode.FieldHostName, meshnode.FieldDiscoKey, meshnode.FieldOverlay, meshnode.FieldDerpHome, meshnode.FieldEndpointsJSON, meshnode.FieldAdvertisedRoutesJSON, meshnode.FieldApprovedRoutesJSON, meshnode.FieldRealRoutesJSON, meshnode.FieldHostAliasRequestsJSON, meshnode.FieldApprovedAliasHostsJSON, meshnode.FieldAliasedRoutesJSON, meshnode.FieldRouteAliasesJSON, meshnode.FieldDeviceFingerprint, meshnode.FieldOs, meshnode.FieldClientType, meshnode.FieldAppVersion, meshnode.FieldCoreVersion, meshnode.FieldTagsJSON, meshnode.FieldEnrolledBy:
 			values[i] = new(sql.NullString)
 		case meshnode.FieldCreatedAt, meshnode.FieldLastSeen:
 			values[i] = new(sql.NullTime)
@@ -236,6 +244,24 @@ func (mn *MeshNode) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				mn.Os = value.String
 			}
+		case meshnode.FieldClientType:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field client_type", values[i])
+			} else if value.Valid {
+				mn.ClientType = value.String
+			}
+		case meshnode.FieldAppVersion:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field app_version", values[i])
+			} else if value.Valid {
+				mn.AppVersion = value.String
+			}
+		case meshnode.FieldCoreVersion:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field core_version", values[i])
+			} else if value.Valid {
+				mn.CoreVersion = value.String
+			}
 		case meshnode.FieldBlockIncoming:
 			if value, ok := values[i].(*sql.NullBool); !ok {
 				return fmt.Errorf("unexpected type %T for field block_incoming", values[i])
@@ -272,6 +298,12 @@ func (mn *MeshNode) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field approved", values[i])
 			} else if value.Valid {
 				mn.Approved = value.Bool
+			}
+		case meshnode.FieldMeshDisabled:
+			if value, ok := values[i].(*sql.NullBool); !ok {
+				return fmt.Errorf("unexpected type %T for field mesh_disabled", values[i])
+			} else if value.Valid {
+				mn.MeshDisabled = value.Bool
 			}
 		case meshnode.FieldDisabled:
 			if value, ok := values[i].(*sql.NullBool); !ok {
@@ -399,6 +431,15 @@ func (mn *MeshNode) String() string {
 	builder.WriteString("os=")
 	builder.WriteString(mn.Os)
 	builder.WriteString(", ")
+	builder.WriteString("client_type=")
+	builder.WriteString(mn.ClientType)
+	builder.WriteString(", ")
+	builder.WriteString("app_version=")
+	builder.WriteString(mn.AppVersion)
+	builder.WriteString(", ")
+	builder.WriteString("core_version=")
+	builder.WriteString(mn.CoreVersion)
+	builder.WriteString(", ")
 	if v := mn.BlockIncoming; v != nil {
 		builder.WriteString("block_incoming=")
 		builder.WriteString(fmt.Sprintf("%v", *v))
@@ -418,6 +459,9 @@ func (mn *MeshNode) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("approved=")
 	builder.WriteString(fmt.Sprintf("%v", mn.Approved))
+	builder.WriteString(", ")
+	builder.WriteString("mesh_disabled=")
+	builder.WriteString(fmt.Sprintf("%v", mn.MeshDisabled))
 	builder.WriteString(", ")
 	builder.WriteString("disabled=")
 	builder.WriteString(fmt.Sprintf("%v", mn.Disabled))

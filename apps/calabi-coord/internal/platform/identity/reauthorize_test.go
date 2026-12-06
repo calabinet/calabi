@@ -10,6 +10,7 @@ import (
 
 	"github.com/calabinet/calabi/apps/calabi-coord/internal/core"
 	pb "github.com/calabinet/calabi/pkg/hooks-proto/hookspb"
+	meshproto "github.com/calabinet/calabi/pkg/mesh-proto"
 )
 
 // checkingRPC answers CheckEnrollment as well, and records what it was asked.
@@ -84,5 +85,18 @@ func TestReauthorize(t *testing.T) {
 	// A client that can only validate tokens cannot vouch for anyone.
 	if err := newAuth(fakeRPC{}).Reauthorize(ctx, 42, "user:7"); err == nil {
 		t.Fatal("a client without CheckEnrollment let a node back in")
+	}
+}
+
+func TestAuthorizeDeviceRegistrationChecksProvenKey(t *testing.T) {
+	rpc := &checkingRPC{valid: false}
+	key := meshproto.NodeKey{1}
+	err := Wrap(slog.Default(), rpc).AuthorizeDeviceRegistration(context.Background(), 42, "apikey:99", key)
+	if !errors.Is(err, core.ErrAuthDenied) {
+		t.Fatalf("a rejected binding was accepted: %v", err)
+	}
+	if rpc.got.GetOrgId() != 42 || rpc.got.GetApiKeyId() != 99 ||
+		rpc.got.GetDevicePublicKey() != key.String() || !rpc.got.GetAllowUnboundDevice() {
+		t.Fatalf("asked %v", rpc.got)
 	}
 }

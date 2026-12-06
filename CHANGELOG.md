@@ -10,6 +10,31 @@ build manifest that ties them to a source commit are on the
 This file starts at 1.8.0. Earlier releases have their artifacts and
 verification instructions on the releases page, but no written changelog.
 
+## 2.13.0 — 2026-12-05
+
+### Self-hosted servers
+
+- **Added** — Calabi Manager provides a browser administration interface for self-hosted devices, subnets, host substitute-address requests, endpoints and invitations.
+- **Added** — Administrators can approve and revoke advertised resources, manage device access and initialize or change their management password.
+- **Changed** — The self-hosted interface uses one built-in node and aligns device, subnet, service and endpoint management across the server and client.
+
+### Local console and devices
+
+- **Added** — New clients automatically register and prove their device public key when signing in; administrators can recover a device after its key changes.
+- **Added** — Device suspension is enforced across endpoint and mesh access, with a visible suspended state in the local console.
+- **Changed** — Available subnets show individual substitute addresses separately; turning off subnet acceptance also filters their routes.
+
+### Desktop client
+
+Requires the Calabi desktop app for Windows or macOS.
+
+- **Fixed** — Windows remote desktop input handles mobile UAC interaction more reliably, preserves transferred file timestamps and adapts to desktop window resizing.
+
+### Packages and upgrades
+
+- **Added** — Signed source provenance and seven-platform archives include Calabi Manager alongside the client, edge and coordinator.
+- **Changed** — Desktop 3.6.0 and Android 3.5.0 pin this core release. Upgrade the self-hosted coordinator before Manager and clients to use the new management capabilities.
+
 ## 2.12.0 — 2026-11-30
 
 - **Added:** The local console shows a persistent new-version notice with a direct link to update settings, including security, required and installation states.

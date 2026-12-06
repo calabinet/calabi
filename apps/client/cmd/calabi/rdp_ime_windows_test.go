@@ -177,6 +177,63 @@ func TestRDPIMETrackerTransitionsAndGeometry(t *testing.T) {
 	}
 }
 
+func TestClassifySecureDesktop(t *testing.T) {
+	if classifySecureDesktop(true, nil, "Default", false) {
+		t.Fatal("Default desktop without consent.exe should not be secure desktop")
+	}
+	if !classifySecureDesktop(true, nil, "Winlogon", false) {
+		t.Fatal("Winlogon desktop must be detected as secure desktop")
+	}
+	if !classifySecureDesktop(false, windows.ERROR_ACCESS_DENIED, "", false) {
+		t.Fatal("ERROR_ACCESS_DENIED from OpenInputDesktop must be detected as secure desktop")
+	}
+	if classifySecureDesktop(false, windows.ERROR_INVALID_FUNCTION, "", false) {
+		t.Fatal("unrelated OpenInputDesktop error must not false-positive")
+	}
+	if classifySecureDesktop(true, nil, "", false) {
+		t.Fatal("empty desktop name must not false-positive")
+	}
+	if !classifySecureDesktop(true, nil, "Default", true) {
+		t.Fatal("active consent.exe on Default desktop must trigger secure desktop fallback")
+	}
+}
+
+func TestRDPIMETrackerSecureDesktopTransitions(t *testing.T) {
+	var tr rdpIMETracker
+	if _, ok := tr.Step(rdpFocusSnapshot{}); !ok {
+		t.Fatal("expected initial packet")
+	}
+	// Non-editing -> SecureDesktop emits immediately with editing=0 and SecureDesktop flag.
+	pkt, ok := tr.Step(rdpFocusSnapshot{SecureDesktop: true})
+	if !ok || pkt[1] != 0 || pkt[2] != rdpIMEFlagSecureDesktop {
+		t.Fatalf("expected secure desktop flag on non-editing packet: ok=%v pkt=%x", ok, pkt)
+	}
+	// Steady SecureDesktop stays silent.
+	if _, ok := tr.Step(rdpFocusSnapshot{SecureDesktop: true}); ok {
+		t.Fatal("steady secure desktop should not re-emit")
+	}
+	// v3 caption wrapper preserves SecureDesktop flag.
+	v3 := encodeRDPCaptionPacket(pkt, rdpCaptionLayout{})
+	if len(v3) != rdpCaptionPacketSize || v3[0] != 3 || v3[1] != 0 || v3[2] != rdpIMEFlagSecureDesktop {
+		t.Fatalf("expected v3 packet to preserve secure desktop flag: %x", v3[:8])
+	}
+	// Leaving SecureDesktop clears flag immediately.
+	pkt, ok = tr.Step(rdpFocusSnapshot{SecureDesktop: false})
+	if !ok || pkt[1] != 0 || pkt[2] != 0 {
+		t.Fatalf("expected clear secure desktop packet: ok=%v pkt=%x", ok, pkt)
+	}
+	// Editing -> SecureDesktop drops editing, bumps seq, and sets SecureDesktop flag.
+	pkt, ok = tr.Step(rdpFocusSnapshot{Editing: true, FocusKey: "100|edit"})
+	if !ok || pkt[1] != 1 {
+		t.Fatalf("expected editing packet: ok=%v pkt=%x", ok, pkt)
+	}
+	seqBefore := binary.BigEndian.Uint32(pkt[4:8])
+	pkt, ok = tr.Step(rdpFocusSnapshot{Editing: false, SecureDesktop: true})
+	if !ok || pkt[1] != 0 || pkt[2] != rdpIMEFlagSecureDesktop || binary.BigEndian.Uint32(pkt[4:8]) != seqBefore+1 {
+		t.Fatalf("expected editing->secure desktop transition: ok=%v pkt=%x", ok, pkt)
+	}
+}
+
 func TestDecodeRDPIMETapAndDenormalize(t *testing.T) {
 	raw := []byte{rdpIMEVersion, rdpIMETapPacketKind, 0x00, 0x2A, 0x80, 0x00, 0xFF, 0xFF}
 	req, ok := decodeRDPIMETap(raw)

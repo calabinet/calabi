@@ -3,6 +3,7 @@ package session
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	meshproto "github.com/calabinet/calabi/pkg/mesh-proto"
@@ -19,12 +20,16 @@ type TokenVerifier interface {
 	Verify(token string) (tenantID, workspaceID, clientID string, ok bool)
 }
 
+type platformDeviceVerifier interface {
+	VerifyDevice(token, publicKey string) (tenantID, workspaceID, clientID string, deviceID int64, ok bool)
+}
+
 // HandshakeResult is what a successful PerformServerHandshake yields.
 type HandshakeResult struct {
 	TenantID    string
 	WorkspaceID string
 	ClientID    string
-	// DeviceID is the identity-svc clients.id from AUTH; 0 = unknown.
+	// DeviceID is the identity-svc clients.id; 0 = unknown.
 	DeviceID int64
 }
 
@@ -90,7 +95,12 @@ func (s *Session) PerformServerHandshake(
 	}
 	var challenge meshproto.EdgeChallenge
 	var challengePriv [meshproto.KeyLen]byte
-	if grants != nil {
+	deviceVerifier, supportsDeviceProof := verify.(platformDeviceVerifier)
+	platformProof := supportsDeviceProof && slices.Contains(hello.Features, proto.FeaturePlatformDeviceProof)
+	if platformProof {
+		ack.Features = append(ack.Features, proto.FeaturePlatformDeviceProof)
+	}
+	if grants != nil || platformProof {
 		challenge, challengePriv, err = meshproto.NewEdgeChallenge()
 		if err != nil {
 			_ = s.sendError(proto.CodeInternal, "calabi.err.internal", "")
@@ -125,6 +135,7 @@ func (s *Session) PerformServerHandshake(
 	}
 
 	var tenantID, wsID, clientID string
+	deviceID := auth.DeviceID
 	if grants != nil {
 		var gerr error
 		tenantID, wsID, clientID, gerr = s.authenticateGrant(grants, challenge, challengePriv, &auth)
@@ -136,7 +147,20 @@ func (s *Session) PerformServerHandshake(
 			_ = s.SendControl(proto.FrameAuthResp, resp)
 			return HandshakeResult{}, fmt.Errorf("auth invalid grant: %w", gerr)
 		}
+	} else if platformProof {
+		key, err := meshproto.ParseNodeKey(auth.DevicePublicKey)
+		if err != nil || len(auth.Grant) != 0 || meshproto.OpenEdgeProof(challenge, challengePriv, key, auth.Proof) != nil {
+			return HandshakeResult{}, s.rejectPlatformDevice()
+		}
+		var ok bool
+		tenantID, wsID, clientID, deviceID, ok = deviceVerifier.VerifyDevice(auth.Token, key.String())
+		if !ok || deviceID <= 0 {
+			return HandshakeResult{}, s.rejectPlatformDevice()
+		}
 	} else {
+		if auth.DevicePublicKey != "" || len(auth.Proof) != 0 || len(auth.Grant) != 0 {
+			return HandshakeResult{}, s.rejectPlatformDevice()
+		}
 		var ok bool
 		tenantID, wsID, clientID, ok = verify.Verify(auth.Token)
 		if !ok {
@@ -154,7 +178,8 @@ func (s *Session) PerformServerHandshake(
 	s.TenantID = tenantID
 	s.WorkspaceID = wsID
 	s.ClientID = clientID
-	s.DeviceID = auth.DeviceID
+	s.DeviceID = deviceID
+	s.DeviceVerified = platformProof
 
 	// AUTH_RESP.Quotas is an *informational* snapshot — clients use it
 	// for UX hints (e.g., "you can open up to N tunnels") but the
@@ -188,8 +213,15 @@ func (s *Session) PerformServerHandshake(
 		TenantID:    tenantID,
 		WorkspaceID: wsID,
 		ClientID:    clientID,
-		DeviceID:    auth.DeviceID,
+		DeviceID:    deviceID,
 	}, nil
+}
+
+func (s *Session) rejectPlatformDevice() error {
+	_ = s.SendControl(proto.FrameAuthResp, &proto.AuthResponse{
+		Error: proto.NewError(proto.CodeAuthInvalidToken, "calabi.err.auth.invalid_device", "device proof or authorization was refused"),
+	})
+	return errors.New("auth invalid platform device")
 }
 
 func (s *Session) sendError(code int, key, en string) error {

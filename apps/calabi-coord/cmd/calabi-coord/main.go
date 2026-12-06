@@ -22,6 +22,7 @@ import (
 
 	"github.com/calabinet/calabi/apps/calabi-coord/internal/adminhttp"
 	"github.com/calabinet/calabi/apps/calabi-coord/internal/core"
+	"github.com/calabinet/calabi/apps/calabi-coord/internal/platform/identity"
 	"github.com/calabinet/calabi/apps/calabi-coord/internal/rpc"
 	meshpb "github.com/calabinet/calabi/pkg/mesh-proto/meshpb"
 	"github.com/calabinet/calabi/pkg/svcboot"
@@ -67,8 +68,10 @@ func main() {
 		os.Exit(runInvite(args[1:]))
 	case args[0] == "device":
 		os.Exit(runDevice(args[1:]))
+	case args[0] == "route":
+		os.Exit(runRoute(args[1:]))
 	default:
-		fmt.Fprintf(os.Stderr, "unknown command %q (commands: fingerprint, pubkey, authkey, invite, device; flags: -version)\n", args[0])
+		fmt.Fprintf(os.Stderr, "unknown command %q (commands: fingerprint, pubkey, authkey, invite, device, route; flags: -version)\n", args[0])
 		os.Exit(2)
 	}
 
@@ -111,9 +114,22 @@ func main() {
 	coord.ListenerTLS = listenerTLS.listener()
 
 	notif := core.NewNotifier()
-	// Hot-reload the ACL policy file and re-push netmaps on change (no-op unless
-	// CALABI_COORD_POLICY_FILE is set). Started here so it has the notifier.
-	startPolicyWatcher(logger, notif)
+	extra := withConnRecordPurge(coord, logger, withEdgeDirectory(edgeDirectoryOf(coord), withEdgeDERPWatcher(notif, meshAdminServer(meshAdmin, coord, notif, logger))))
+	if platform, ok := auth.(interface{ DevicePolicy() *identity.DevicePolicy }); ok {
+		if policy := platform.DevicePolicy(); policy != nil {
+			coord.PlatformDeviceAllowed = policy.Allows
+			next := extra
+			extra = func(ctx context.Context) error {
+				go policy.Run(ctx, notif)
+				return next(ctx)
+			}
+		}
+	}
+	// Hot-reload the ACL policy file and re-push netmaps on change (platform mode
+	// only; self-hosted coordinators always run full-mesh allow-all).
+	if !coord.SelfHosted() {
+		startPolicyWatcher(logger, notif)
+	}
 	startAuthKeysWatcher(logger)
 	srv := rpc.New(coord, auth, notif, logger)
 
@@ -144,7 +160,7 @@ func main() {
 		// Node-admin HTTP surface: list / disable / enable nodes. Served
 		// only when CALABI_COORD_MESH_ADMIN_ADDR is set, on a PRIVATE address (the
 		// bff-admin gateway is its authenticated front door).
-		Extra: withConnRecordPurge(coord, logger, withEdgeDirectory(edgeDirectoryOf(coord), withEdgeDERPWatcher(notif, meshAdminServer(meshAdmin, coord, notif, logger)))),
+		Extra: extra,
 	}); err != nil {
 		os.Exit(1)
 	}

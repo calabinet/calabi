@@ -2,13 +2,58 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"net/netip"
+	"path/filepath"
 	"reflect"
 	"testing"
 
 	"github.com/calabinet/calabi/apps/calabi-coord/internal/core"
 	meshproto "github.com/calabinet/calabi/pkg/mesh-proto"
 )
+
+func TestDeviceSoftwareColumnsMigrateExistingNodes(t *testing.T) {
+	ctx := context.Background()
+	dsn := "sqlite:" + filepath.Join(t.TempDir(), "coord.db")
+	st, err := Open(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	old, err := st.Upsert(ctx, &core.Node{Meshnet: 1, Name: "existing", NodeKey: key(1), OwnerUserID: 7})
+	if err != nil {
+		t.Fatal(err)
+	}
+	driver, _, address := splitDSN(dsn)
+	db, err := sql.Open(driver, address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, ddl := range []string{
+		"ALTER TABLE mesh_nodes DROP COLUMN client_type",
+		"ALTER TABLE mesh_nodes DROP COLUMN app_version",
+		"ALTER TABLE mesh_nodes DROP COLUMN core_version",
+	} {
+		if _, err := db.ExecContext(ctx, ddl); err != nil {
+			t.Fatalf("restore old schema: %v", err)
+		}
+	}
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	current, err := st.Get(ctx, old.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if current.Name != old.Name || current.NodeKey != old.NodeKey || current.OwnerUserID != old.OwnerUserID ||
+		current.ClientType != "" || current.AppVersion != "" || current.CoreVersion != "" {
+		t.Fatalf("unexpected existing node after migration: %+v", current)
+	}
+}
 
 // Every field of core.Node, sorted by how the database store treats it. The
 // mapping in store.go is written out by hand, field by field — the shape that
@@ -25,12 +70,13 @@ var nodeFieldHandling = map[string]string{
 	"RoutesReviewed": "both", "AliasedRoutes": "both", "RouteAliases": "both",
 	"HostAliasRequests": "both", "ApprovedAliasHosts": "both",
 	"OwnerUserID": "both", "Tags": "both", "DeviceFingerprint": "both", "OS": "both",
+	"ClientType": "both", "AppVersion": "both", "CoreVersion": "both",
 	"BlockIncoming": "both", "ACLPortless": "both", "ACLICMP": "both", "EnrolledBy": "both", "SignedOut": "both",
 	// Admin decisions: set on insert, never by a node's own re-enrolment
 	// (each has its own setter).
 	"Approved": "insert", "TagsPinned": "insert", "RealRoutes": "insert",
 	// Only through its own setter (SetDisabled).
-	"Disabled": "setter",
+	"Disabled": "setter", "MeshDisabled": "insert",
 	// Not stored on the row: assigned by the database, or computed elsewhere.
 	"ID": "none", "CreatedAt": "none", "LastSeen": "none", "Services": "none",
 	"SuppressedRealRoutes": "none",
@@ -61,6 +107,9 @@ func nodeWith(v byte) *core.Node {
 		Tags:               []string{"tag:t" + string('a'+v)},
 		DeviceFingerprint:  "fp-" + string('a'+v),
 		OS:                 "os-" + string('a'+v),
+		ClientType:         "client-" + string('a'+v),
+		AppVersion:         "app-" + string('a'+v),
+		CoreVersion:        "core-" + string('a'+v),
 		BlockIncoming:      &b,
 		ACLPortless:        &b,
 		ACLICMP:            &b,
@@ -110,6 +159,10 @@ func TestNodeRoundTripEveryField(t *testing.T) {
 	}
 	compare("after insert", got, first, func(how string) bool { return how == "both" || how == "insert" })
 
+	if err := s.SetMeshDisabled(ctx, saved.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	first.MeshDisabled = true
 	second.ID = saved.ID
 	if _, err := s.Upsert(ctx, second); err != nil {
 		t.Fatalf("update: %v", err)

@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/netip"
 	"slices"
 	"testing"
@@ -291,6 +292,31 @@ func TestCheckAccessNamesTheRuleAndIsHonestAboutDirection(t *testing.T) {
 	// Unknown node names are an error, not a silent "denied".
 	if _, err := c.CheckAccess(ctx, 1, "laptop", "ghost", nil); err == nil {
 		t.Fatal("unknown dst should error")
+	}
+
+	// Overlay IP and device:<id> selectors also resolve the node unambiguously.
+	var laptopNode, dbNode *Node
+	nodes, _ := c.Nodes.ListMeshnet(ctx, 1)
+	for _, n := range nodes {
+		if n.Name == "laptop" {
+			laptopNode = n
+		} else if n.Name == "db" {
+			dbNode = n
+		}
+	}
+	byIP, err := c.CheckAccess(ctx, 1, laptopNode.Overlay.String(), dbNode.Overlay.String(), nil)
+	if err != nil {
+		t.Fatalf("check by overlay IP: %v", err)
+	}
+	if !byIP.Forward || byIP.ForwardRule != 1 || byIP.SrcName != "laptop" || byIP.DstName != "db" {
+		t.Fatalf("byIP = %+v, want laptop->db rule 1", byIP)
+	}
+	byID, err := c.CheckAccess(ctx, 1, fmt.Sprintf("device:%d", laptopNode.ID), fmt.Sprintf("device:%d", dbNode.ID), nil)
+	if err != nil {
+		t.Fatalf("check by device id: %v", err)
+	}
+	if !byID.Forward || byID.ForwardRule != 1 {
+		t.Fatalf("byID = %+v, want forward rule 1", byID)
 	}
 }
 

@@ -108,6 +108,9 @@ type Node struct {
 	// record; nothing here or downstream authorizes on it. Empty when the
 	// daemon has no device registration (self-hosted coord, standalone client).
 	DeviceFingerprint string
+	ClientType        string
+	AppVersion        string
+	CoreVersion       string
 	// OS is the platform the daemon's runtime reported at registration
 	// ("windows", "linux", "darwin"). Self-reported and display-only, like the
 	// fingerprint above: it answers "which of these is the Windows box" and
@@ -139,6 +142,8 @@ type Node struct {
 	// reached nor rejoin until re-enabled. Set out-of-band by the admin surface,
 	// never by the node itself; preserved across the node's re-enrollment.
 	Disabled bool
+	// MeshDisabled only suspends mesh participation on a self-hosted coordinator.
+	MeshDisabled bool
 	// EnrolledBy is what the node last enrolled with an auth key AS — the
 	// principal Authenticator.Resolve named ("user:12", "apikey:34"; "" for a
 	// self-hosted key, which names nobody). Re-registration by proof alone

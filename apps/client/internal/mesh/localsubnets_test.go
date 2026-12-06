@@ -179,7 +179,11 @@ func TestDualAddressRoutesKeepLocalNetworkPriority(t *testing.T) {
 		})
 	}
 	filtered, refused := applyRoutePolicy(cfg, RoutePolicy{Accept: false})
-	if len(refused) != 1 || len(filtered.Peers[0].AllowedIPs) != 1 || filtered.Peers[0].AllowedIPs[0] != alias {
+	// Both addresses reach the advertised subnet; opting out must reject both.
+	if len(refused) != 2 || len(filtered.Peers[0].AllowedIPs) != 0 {
 		t.Fatalf("opt out: %+v refused %+v", filtered, refused)
+	}
+	if refused[0].Prefix != real || refused[1].Prefix != alias {
+		t.Fatalf("opt out refusals: %+v, want real and alias prefixes", refused)
 	}
 }

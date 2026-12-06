@@ -322,6 +322,48 @@ func (mnu *MeshNodeUpdate) SetNillableOs(s *string) *MeshNodeUpdate {
 	return mnu
 }
 
+// SetClientType sets the "client_type" field.
+func (mnu *MeshNodeUpdate) SetClientType(s string) *MeshNodeUpdate {
+	mnu.mutation.SetClientType(s)
+	return mnu
+}
+
+// SetNillableClientType sets the "client_type" field if the given value is not nil.
+func (mnu *MeshNodeUpdate) SetNillableClientType(s *string) *MeshNodeUpdate {
+	if s != nil {
+		mnu.SetClientType(*s)
+	}
+	return mnu
+}
+
+// SetAppVersion sets the "app_version" field.
+func (mnu *MeshNodeUpdate) SetAppVersion(s string) *MeshNodeUpdate {
+	mnu.mutation.SetAppVersion(s)
+	return mnu
+}
+
+// SetNillableAppVersion sets the "app_version" field if the given value is not nil.
+func (mnu *MeshNodeUpdate) SetNillableAppVersion(s *string) *MeshNodeUpdate {
+	if s != nil {
+		mnu.SetAppVersion(*s)
+	}
+	return mnu
+}
+
+// SetCoreVersion sets the "core_version" field.
+func (mnu *MeshNodeUpdate) SetCoreVersion(s string) *MeshNodeUpdate {
+	mnu.mutation.SetCoreVersion(s)
+	return mnu
+}
+
+// SetNillableCoreVersion sets the "core_version" field if the given value is not nil.
+func (mnu *MeshNodeUpdate) SetNillableCoreVersion(s *string) *MeshNodeUpdate {
+	if s != nil {
+		mnu.SetCoreVersion(*s)
+	}
+	return mnu
+}
+
 // SetBlockIncoming sets the "block_incoming" field.
 func (mnu *MeshNodeUpdate) SetBlockIncoming(b bool) *MeshNodeUpdate {
 	mnu.mutation.SetBlockIncoming(b)
@@ -408,6 +450,20 @@ func (mnu *MeshNodeUpdate) SetApproved(b bool) *MeshNodeUpdate {
 func (mnu *MeshNodeUpdate) SetNillableApproved(b *bool) *MeshNodeUpdate {
 	if b != nil {
 		mnu.SetApproved(*b)
+	}
+	return mnu
+}
+
+// SetMeshDisabled sets the "mesh_disabled" field.
+func (mnu *MeshNodeUpdate) SetMeshDisabled(b bool) *MeshNodeUpdate {
+	mnu.mutation.SetMeshDisabled(b)
+	return mnu
+}
+
+// SetNillableMeshDisabled sets the "mesh_disabled" field if the given value is not nil.
+func (mnu *MeshNodeUpdate) SetNillableMeshDisabled(b *bool) *MeshNodeUpdate {
+	if b != nil {
+		mnu.SetMeshDisabled(*b)
 	}
 	return mnu
 }
@@ -589,6 +645,15 @@ func (mnu *MeshNodeUpdate) sqlSave(ctx context.Context) (n int, err error) {
 	if value, ok := mnu.mutation.Os(); ok {
 		_spec.SetField(meshnode.FieldOs, field.TypeString, value)
 	}
+	if value, ok := mnu.mutation.ClientType(); ok {
+		_spec.SetField(meshnode.FieldClientType, field.TypeString, value)
+	}
+	if value, ok := mnu.mutation.AppVersion(); ok {
+		_spec.SetField(meshnode.FieldAppVersion, field.TypeString, value)
+	}
+	if value, ok := mnu.mutation.CoreVersion(); ok {
+		_spec.SetField(meshnode.FieldCoreVersion, field.TypeString, value)
+	}
 	if value, ok := mnu.mutation.BlockIncoming(); ok {
 		_spec.SetField(meshnode.FieldBlockIncoming, field.TypeBool, value)
 	}
@@ -609,6 +674,9 @@ func (mnu *MeshNodeUpdate) sqlSave(ctx context.Context) (n int, err error) {
 	}
 	if value, ok := mnu.mutation.Approved(); ok {
 		_spec.SetField(meshnode.FieldApproved, field.TypeBool, value)
+	}
+	if value, ok := mnu.mutation.MeshDisabled(); ok {
+		_spec.SetField(meshnode.FieldMeshDisabled, field.TypeBool, value)
 	}
 	if value, ok := mnu.mutation.Disabled(); ok {
 		_spec.SetField(meshnode.FieldDisabled, field.TypeBool, value)
@@ -936,6 +1004,48 @@ func (mnuo *MeshNodeUpdateOne) SetNillableOs(s *string) *MeshNodeUpdateOne {
 	return mnuo
 }
 
+// SetClientType sets the "client_type" field.
+func (mnuo *MeshNodeUpdateOne) SetClientType(s string) *MeshNodeUpdateOne {
+	mnuo.mutation.SetClientType(s)
+	return mnuo
+}
+
+// SetNillableClientType sets the "client_type" field if the given value is not nil.
+func (mnuo *MeshNodeUpdateOne) SetNillableClientType(s *string) *MeshNodeUpdateOne {
+	if s != nil {
+		mnuo.SetClientType(*s)
+	}
+	return mnuo
+}
+
+// SetAppVersion sets the "app_version" field.
+func (mnuo *MeshNodeUpdateOne) SetAppVersion(s string) *MeshNodeUpdateOne {
+	mnuo.mutation.SetAppVersion(s)
+	return mnuo
+}
+
+// SetNillableAppVersion sets the "app_version" field if the given value is not nil.
+func (mnuo *MeshNodeUpdateOne) SetNillableAppVersion(s *string) *MeshNodeUpdateOne {
+	if s != nil {
+		mnuo.SetAppVersion(*s)
+	}
+	return mnuo
+}
+
+// SetCoreVersion sets the "core_version" field.
+func (mnuo *MeshNodeUpdateOne) SetCoreVersion(s string) *MeshNodeUpdateOne {
+	mnuo.mutation.SetCoreVersion(s)
+	return mnuo
+}
+
+// SetNillableCoreVersion sets the "core_version" field if the given value is not nil.
+func (mnuo *MeshNodeUpdateOne) SetNillableCoreVersion(s *string) *MeshNodeUpdateOne {
+	if s != nil {
+		mnuo.SetCoreVersion(*s)
+	}
+	return mnuo
+}
+
 // SetBlockIncoming sets the "block_incoming" field.
 func (mnuo *MeshNodeUpdateOne) SetBlockIncoming(b bool) *MeshNodeUpdateOne {
 	mnuo.mutation.SetBlockIncoming(b)
@@ -1022,6 +1132,20 @@ func (mnuo *MeshNodeUpdateOne) SetApproved(b bool) *MeshNodeUpdateOne {
 func (mnuo *MeshNodeUpdateOne) SetNillableApproved(b *bool) *MeshNodeUpdateOne {
 	if b != nil {
 		mnuo.SetApproved(*b)
+	}
+	return mnuo
+}
+
+// SetMeshDisabled sets the "mesh_disabled" field.
+func (mnuo *MeshNodeUpdateOne) SetMeshDisabled(b bool) *MeshNodeUpdateOne {
+	mnuo.mutation.SetMeshDisabled(b)
+	return mnuo
+}
+
+// SetNillableMeshDisabled sets the "mesh_disabled" field if the given value is not nil.
+func (mnuo *MeshNodeUpdateOne) SetNillableMeshDisabled(b *bool) *MeshNodeUpdateOne {
+	if b != nil {
+		mnuo.SetMeshDisabled(*b)
 	}
 	return mnuo
 }
@@ -1233,6 +1357,15 @@ func (mnuo *MeshNodeUpdateOne) sqlSave(ctx context.Context) (_node *MeshNode, er
 	if value, ok := mnuo.mutation.Os(); ok {
 		_spec.SetField(meshnode.FieldOs, field.TypeString, value)
 	}
+	if value, ok := mnuo.mutation.ClientType(); ok {
+		_spec.SetField(meshnode.FieldClientType, field.TypeString, value)
+	}
+	if value, ok := mnuo.mutation.AppVersion(); ok {
+		_spec.SetField(meshnode.FieldAppVersion, field.TypeString, value)
+	}
+	if value, ok := mnuo.mutation.CoreVersion(); ok {
+		_spec.SetField(meshnode.FieldCoreVersion, field.TypeString, value)
+	}
 	if value, ok := mnuo.mutation.BlockIncoming(); ok {
 		_spec.SetField(meshnode.FieldBlockIncoming, field.TypeBool, value)
 	}
@@ -1253,6 +1386,9 @@ func (mnuo *MeshNodeUpdateOne) sqlSave(ctx context.Context) (_node *MeshNode, er
 	}
 	if value, ok := mnuo.mutation.Approved(); ok {
 		_spec.SetField(meshnode.FieldApproved, field.TypeBool, value)
+	}
+	if value, ok := mnuo.mutation.MeshDisabled(); ok {
+		_spec.SetField(meshnode.FieldMeshDisabled, field.TypeBool, value)
 	}
 	if value, ok := mnuo.mutation.Disabled(); ok {
 		_spec.SetField(meshnode.FieldDisabled, field.TypeBool, value)

@@ -53,6 +53,12 @@ const (
 	FieldDeviceFingerprint = "device_fingerprint"
 	// FieldOs holds the string denoting the os field in the database.
 	FieldOs = "os"
+	// FieldClientType holds the string denoting the client_type field in the database.
+	FieldClientType = "client_type"
+	// FieldAppVersion holds the string denoting the app_version field in the database.
+	FieldAppVersion = "app_version"
+	// FieldCoreVersion holds the string denoting the core_version field in the database.
+	FieldCoreVersion = "core_version"
 	// FieldBlockIncoming holds the string denoting the block_incoming field in the database.
 	FieldBlockIncoming = "block_incoming"
 	// FieldTagsPinned holds the string denoting the tags_pinned field in the database.
@@ -65,6 +71,8 @@ const (
 	FieldTagsJSON = "tags_json"
 	// FieldApproved holds the string denoting the approved field in the database.
 	FieldApproved = "approved"
+	// FieldMeshDisabled holds the string denoting the mesh_disabled field in the database.
+	FieldMeshDisabled = "mesh_disabled"
 	// FieldDisabled holds the string denoting the disabled field in the database.
 	FieldDisabled = "disabled"
 	// FieldEnrolledBy holds the string denoting the enrolled_by field in the database.
@@ -102,12 +110,16 @@ var Columns = []string{
 	FieldOwnerUserID,
 	FieldDeviceFingerprint,
 	FieldOs,
+	FieldClientType,
+	FieldAppVersion,
+	FieldCoreVersion,
 	FieldBlockIncoming,
 	FieldTagsPinned,
 	FieldACLPortless,
 	FieldACLIcmp,
 	FieldTagsJSON,
 	FieldApproved,
+	FieldMeshDisabled,
 	FieldDisabled,
 	FieldEnrolledBy,
 	FieldSignedOut,
@@ -164,6 +176,12 @@ var (
 	DefaultDeviceFingerprint string
 	// DefaultOs holds the default value on creation for the "os" field.
 	DefaultOs string
+	// DefaultClientType holds the default value on creation for the "client_type" field.
+	DefaultClientType string
+	// DefaultAppVersion holds the default value on creation for the "app_version" field.
+	DefaultAppVersion string
+	// DefaultCoreVersion holds the default value on creation for the "core_version" field.
+	DefaultCoreVersion string
 	// DefaultTagsPinned holds the default value on creation for the "tags_pinned" field.
 	DefaultTagsPinned bool
 	// DefaultACLPortless holds the default value on creation for the "acl_portless" field.
@@ -174,6 +192,8 @@ var (
 	DefaultTagsJSON string
 	// DefaultApproved holds the default value on creation for the "approved" field.
 	DefaultApproved bool
+	// DefaultMeshDisabled holds the default value on creation for the "mesh_disabled" field.
+	DefaultMeshDisabled bool
 	// DefaultDisabled holds the default value on creation for the "disabled" field.
 	DefaultDisabled bool
 	// DefaultEnrolledBy holds the default value on creation for the "enrolled_by" field.
@@ -296,6 +316,21 @@ func ByOs(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldOs, opts...).ToFunc()
 }
 
+// ByClientType orders the results by the client_type field.
+func ByClientType(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldClientType, opts...).ToFunc()
+}
+
+// ByAppVersion orders the results by the app_version field.
+func ByAppVersion(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldAppVersion, opts...).ToFunc()
+}
+
+// ByCoreVersion orders the results by the core_version field.
+func ByCoreVersion(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldCoreVersion, opts...).ToFunc()
+}
+
 // ByBlockIncoming orders the results by the block_incoming field.
 func ByBlockIncoming(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldBlockIncoming, opts...).ToFunc()
@@ -324,6 +359,11 @@ func ByTagsJSON(opts ...sql.OrderTermOption) OrderOption {
 // ByApproved orders the results by the approved field.
 func ByApproved(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldApproved, opts...).ToFunc()
+}
+
+// ByMeshDisabled orders the results by the mesh_disabled field.
+func ByMeshDisabled(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldMeshDisabled, opts...).ToFunc()
 }
 
 // ByDisabled orders the results by the disabled field.

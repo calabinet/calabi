@@ -90,6 +90,14 @@ func (c *Controller) getSelfServices() []DeclaredService {
 	return c.selfServices
 }
 
+// SelfServices returns a copy of the coordinator-confirmed services registered
+// on this node from the latest netmap.
+func (c *Controller) SelfServices() []DeclaredService {
+	c.selfMu.Lock()
+	defer c.selfMu.Unlock()
+	return append([]DeclaredService(nil), c.selfServices...)
+}
+
 // resolveServices is everything this node should self-check: what its own config
 // declares, plus what the coordinator says is registered on it.
 //

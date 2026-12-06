@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -45,6 +46,7 @@ func (c *Core) routes() http.Handler {
 	mux.HandleFunc("POST /v1/orgs/switch", c.onPlatform(c.handleOrgSwitch, notOnSelfHosted))
 	mux.HandleFunc("GET /v1/mesh/nodes", c.onPlatform(c.proxyTo("/v1/mesh/nodes"), c.handleSelfHostedNodes))
 	mux.HandleFunc("GET /v1/mesh", c.handleMesh)
+	mux.HandleFunc("GET /v1/device/public-key", c.onPlatform(c.handleDevicePublicKey, notOnSelfHosted))
 	mux.HandleFunc("GET /v1/netcheck", c.handleNetCheck)
 	mux.HandleFunc("GET /v1/mesh/replaceable", c.onPlatform(c.handleReplaceable, jsonBody(`{"items":[]}`)))
 	mux.HandleFunc("POST /v1/mesh/replace", c.onPlatform(c.handleReplace, notOnSelfHosted))
@@ -76,6 +78,15 @@ func (c *Core) routes() http.Handler {
 		mux.HandleFunc("POST /v1/filetest/clear", c.handleFileTestClear)
 	}
 	return mux
+}
+
+func (c *Core) handleDevicePublicKey(w http.ResponseWriter, _ *http.Request) {
+	key, err := mesh.LoadKey(filepath.Join(c.cfg.StateDir, "mesh.key"))
+	if err != nil {
+		writeError(w, http.StatusNotFound, "device key not available yet")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"public_key": key.Public().String()})
 }
 
 // onPlatform routes to platform while signed in to calabi.net and to selfHosted

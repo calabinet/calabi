@@ -538,8 +538,16 @@ func (c *platformMeshController) MeshServices() []statusapi.MeshServiceDecl {
 	lease := c.lease
 	c.mu.Unlock()
 	var obs []mesh.ServiceObservation
+	var confirmedList []mesh.DeclaredService
 	if lease != nil {
 		obs = lease.observations()
+		if src, ok := lease.(interface{ selfServices() []mesh.DeclaredService }); ok {
+			confirmedList = src.selfServices()
+		}
+	}
+	confirmed := make(map[string]bool, len(confirmedList))
+	for _, cs := range confirmedList {
+		confirmed[cs.Name] = true
 	}
 	health := make(map[string]mesh.ServiceHealthReport, len(obs))
 	for _, o := range obs {
@@ -547,7 +555,7 @@ func (c *platformMeshController) MeshServices() []statusapi.MeshServiceDecl {
 	}
 
 	all := c.declaredServices()
-	out := make([]statusapi.MeshServiceDecl, 0, len(all))
+	out := make([]statusapi.MeshServiceDecl, 0, len(all)+len(confirmedList))
 	declared := make(map[string]bool, len(all))
 	for _, s := range all {
 		declared[s.Name] = true
@@ -555,7 +563,23 @@ func (c *platformMeshController) MeshServices() []statusapi.MeshServiceDecl {
 		out = append(out, statusapi.MeshServiceDecl{
 			Name: s.Name, Proto: s.Proto, Port: s.Port, Target: s.Target, Note: s.Note,
 			FromConfig: fromCfg[s.Name],
+			Approved:   confirmed[s.Name],
 			Checked:    h.Checked, TargetOK: h.TargetOK, MeshOK: h.MeshOK,
+		})
+	}
+	consoleAdded := make(map[string]bool, len(confirmedList))
+	for _, cs := range confirmedList {
+		if declared[cs.Name] {
+			continue
+		}
+		consoleAdded[cs.Name] = true
+		h := health[cs.Name]
+		out = append(out, statusapi.MeshServiceDecl{
+			Name: cs.Name, Proto: cs.Proto, Port: cs.Port,
+			Target: cs.Target, Note: cs.Note,
+			FromConsole: true,
+			Approved:    true,
+			Checked:     h.Checked, TargetOK: h.TargetOK, MeshOK: h.MeshOK,
 		})
 	}
 	// Services a manager registered in the web console. They are checked by this
@@ -566,13 +590,14 @@ func (c *platformMeshController) MeshServices() []statusapi.MeshServiceDecl {
 		// The flag, not "absent from the declarations": subtracting the two
 		// lists mislabels a service that was just REMOVED locally, whose
 		// observation outlives it by one check cycle.
-		if !o.FromNetmap || declared[o.Service.Name] {
+		if !o.FromNetmap || declared[o.Service.Name] || consoleAdded[o.Service.Name] {
 			continue
 		}
 		out = append(out, statusapi.MeshServiceDecl{
 			Name: o.Service.Name, Proto: o.Service.Proto, Port: o.Service.Port,
 			Target: o.Service.Target, Note: o.Service.Note,
 			FromConsole: true,
+			Approved:    true,
 			Checked:     o.Health.Checked, TargetOK: o.Health.TargetOK, MeshOK: o.Health.MeshOK,
 		})
 	}
@@ -774,6 +799,10 @@ func (l *runnerLease) observations() []mesh.ServiceObservation {
 	return l.r.ServiceObservations()
 }
 
+func (l *runnerLease) selfServices() []mesh.DeclaredService {
+	return l.r.SelfServices()
+}
+
 func (l *runnerLease) probeRelayLeg(ctx context.Context, relay string, size int, rateMbps float64, seconds int, oneWay bool) (localweb.MeshRelayProbe, error) {
 	return l.r.probeRelayLeg(ctx, relay, size, rateMbps, seconds, oneWay)
 }
@@ -819,12 +848,17 @@ func toStatusapiMesh(m localweb.MeshStatus) statusapi.MeshStatus {
 		for _, sv := range p.Services {
 			svcs = append(svcs, statusapi.MeshPeerService{Name: sv.Name, Proto: sv.Proto, Port: sv.Port})
 		}
+		var peerAliases []statusapi.MeshSubnetAlias
+		for _, a := range p.SubnetAliases {
+			peerAliases = append(peerAliases, statusapi.MeshSubnetAlias{Alias: a.Alias, Real: a.Real})
+		}
 		peers = append(peers, statusapi.MeshPeer{
 			PublicKey:        p.PublicKey,
 			Name:             p.Name,
 			Services:         svcs,
 			OS:               p.OS,
 			AllowedIPs:       p.AllowedIPs,
+			SubnetAliases:    peerAliases,
 			LastHandshakeSec: p.LastHandshakeSec,
 			RxBytes:          p.RxBytes,
 			TxBytes:          p.TxBytes,

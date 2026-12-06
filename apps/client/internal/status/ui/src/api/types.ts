@@ -597,6 +597,7 @@ export interface MeshPeer {
   // "darwin". Absent from a node that enrolled before it was collected.
   os?: string;
   allowed_ips: string[];
+  subnet_aliases?: { alias: string; real: string }[];
   last_handshake_sec: number; // unix seconds; 0 = never
   rx_bytes: number;
   tx_bytes: number;
@@ -698,6 +699,7 @@ export interface MeshServiceDecl {
   // Registered by a manager in the WEB console. This machine checks it like any
   // other but cannot edit or remove it.
   from_console?: boolean;
+  approved?: boolean;
   // This machine's own last self-check. checked=false means it could not test
   // (udp, or nothing observed yet) — not a failure. target_ok && !mesh_ok is the
   // one this page exists for: the app answers where this machine dials it but

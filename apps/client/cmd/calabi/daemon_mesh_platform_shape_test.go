@@ -188,12 +188,22 @@ func TestMeshStatusFieldsSurviveTheCrossing(t *testing.T) {
 func TestToStatusapiMeshCarriesSubnetAliases(t *testing.T) {
 	got := toStatusapiMesh(localweb.MeshStatus{
 		SubnetAliases: []localweb.MeshSubnetAlias{{Alias: "100.96.5.0/24", Real: "192.168.1.0/24"}},
+		Peers: []localweb.MeshPeer{{
+			PublicKey:     "peer-key",
+			SubnetAliases: []localweb.MeshSubnetAlias{{Alias: "100.96.0.0/32", Real: "192.168.13.22/32"}},
+		}},
 	})
 	if len(got.SubnetAliases) != 1 {
 		t.Fatalf("subnet aliases: %v, want one", got.SubnetAliases)
 	}
 	if got.SubnetAliases[0].Alias != "100.96.5.0/24" || got.SubnetAliases[0].Real != "192.168.1.0/24" {
 		t.Errorf("mapping came across as %+v", got.SubnetAliases[0])
+	}
+	if len(got.Peers) != 1 || len(got.Peers[0].SubnetAliases) != 1 {
+		t.Fatalf("peer subnet aliases: %+v, want one", got.Peers)
+	}
+	if got.Peers[0].SubnetAliases[0].Alias != "100.96.0.0/32" || got.Peers[0].SubnetAliases[0].Real != "192.168.13.22/32" {
+		t.Errorf("peer mapping came across as %+v", got.Peers[0].SubnetAliases[0])
 	}
 }
 

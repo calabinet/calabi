@@ -386,10 +386,10 @@ func (m *localMesh) enroll(ctx context.Context) error {
 		return err
 	}
 	defer conn.Close()
-	reg, err := mesh.NewCoordClient(conn).Register(ctx, mesh.RegisterParams{
+	reg, err := mesh.NewCoordClient(conn).Register(ctx, meshRegistrationProduct(mesh.RegisterParams{
 		AuthKey: cfg.AuthKey, NodeKey: priv.Public(), NodePrivate: priv, Name: meshNodeName(cfg),
 		DisableFileTransfer: daemonSocketPath() != "",
-	})
+	}))
 	if err != nil {
 		return err
 	}
@@ -963,14 +963,20 @@ func (h *localSelfHosted) handleAdvertiseSet(w http.ResponseWriter, r *http.Requ
 func (h *localSelfHosted) handleServicesGet(w http.ResponseWriter, _ *http.Request) {
 	cfg := h.mesh.meshCfg()
 	var obs []mesh.ServiceObservation
+	var confirmedList []mesh.DeclaredService
 	if r := h.mesh.runner(); r != nil {
 		obs = r.ServiceObservations()
+		confirmedList = r.SelfServices()
+	}
+	confirmed := make(map[string]bool, len(confirmedList))
+	for _, cs := range confirmedList {
+		confirmed[cs.Name] = true
 	}
 	health := make(map[string]mesh.ServiceHealthReport, len(obs))
 	for _, o := range obs {
 		health[o.Service.Name] = o.Health
 	}
-	items := make([]map[string]any, 0, len(cfg.Services))
+	items := make([]map[string]any, 0, len(cfg.Services)+len(confirmedList))
 	declared := map[string]bool{}
 	for _, s := range cfg.Services {
 		declared[s.Name] = true
@@ -981,16 +987,31 @@ func (h *localSelfHosted) handleServicesGet(w http.ResponseWriter, _ *http.Reque
 		hh := health[s.Name]
 		items = append(items, map[string]any{
 			"name": s.Name, "proto": proto, "port": s.Port, "target": s.Target, "note": s.Note,
-			"checked": hh.Checked, "target_ok": hh.TargetOK, "mesh_ok": hh.MeshOK,
+			"approved": confirmed[s.Name],
+			"checked":  hh.Checked, "health_checked": hh.Checked, "target_ok": hh.TargetOK, "mesh_ok": hh.MeshOK,
+		})
+	}
+	consoleAdded := map[string]bool{}
+	for _, cs := range confirmedList {
+		if declared[cs.Name] {
+			continue
+		}
+		consoleAdded[cs.Name] = true
+		hh := health[cs.Name]
+		items = append(items, map[string]any{
+			"name": cs.Name, "proto": cs.Proto, "port": cs.Port, "target": cs.Target, "note": cs.Note,
+			"from_console": true, "approved": true,
+			"checked": hh.Checked, "health_checked": hh.Checked, "target_ok": hh.TargetOK, "mesh_ok": hh.MeshOK,
 		})
 	}
 	for _, o := range obs {
-		if !o.FromNetmap || declared[o.Service.Name] {
+		if !o.FromNetmap || declared[o.Service.Name] || consoleAdded[o.Service.Name] {
 			continue
 		}
 		items = append(items, map[string]any{
 			"name": o.Service.Name, "proto": o.Service.Proto, "port": o.Service.Port, "target": o.Service.Target,
-			"from_console": true, "checked": o.Health.Checked, "target_ok": o.Health.TargetOK, "mesh_ok": o.Health.MeshOK,
+			"from_console": true, "approved": true,
+			"checked": o.Health.Checked, "health_checked": o.Health.Checked, "target_ok": o.Health.TargetOK, "mesh_ok": o.Health.MeshOK,
 		})
 	}
 	shJSON(w, http.StatusOK, map[string]any{"items": items})
@@ -1044,8 +1065,13 @@ func (h *localSelfHosted) handleServicesSet(w http.ResponseWriter, r *http.Reque
 			shError(w, http.StatusBadRequest, "bad_input", "service "+name+" is listed twice", nil)
 			return
 		}
+		target := strings.TrimSpace(d.Target)
+		if err := meshproto.ValidateHostPort(target); err != nil {
+			shError(w, http.StatusBadRequest, "bad_input", "service "+name+": "+strings.TrimPrefix(err.Error(), "invalid label: "), nil)
+			return
+		}
 		seen[name] = true
-		decls = append(decls, meshServiceDecl{Name: name, Proto: proto, Port: d.Port, Target: strings.TrimSpace(d.Target), Note: strings.TrimSpace(d.Note)})
+		decls = append(decls, meshServiceDecl{Name: name, Proto: proto, Port: d.Port, Target: target, Note: strings.TrimSpace(d.Note)})
 	}
 	if err := h.sv.updateBase(func(c *localConfig) { c.Mesh.Services = decls }); err != nil {
 		shError(w, http.StatusInternalServerError, "save", "save: "+err.Error(), nil)

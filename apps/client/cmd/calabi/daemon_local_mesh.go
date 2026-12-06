@@ -476,7 +476,7 @@ func (r *meshRunner) runControlPlane(ctx context.Context, data *meshDataPlane) e
 		DNS:      data.dns,
 		Reauth:   r.reauth,
 		Tunnels:  r.tunnels,
-		Params: mesh.RegisterParams{
+		Params: meshRegistrationProduct(mesh.RegisterParams{
 			AuthKey:              authKey,
 			NodeKey:              data.key.Public(),
 			NodePrivate:          data.key,
@@ -487,7 +487,7 @@ func (r *meshRunner) runControlPlane(ctx context.Context, data *meshDataPlane) e
 			DeviceFingerprint:    resolveFingerprint(r.logger),
 			Services:             declaredServices(r.cfg.Services),
 			DisableFileTransfer:  daemonSocketPath() != "",
-		},
+		}),
 		ExitNode:      r.cfg.ExitNode,
 		Routes:        r.routePolicy(),
 		BlockIncoming: r.cfg.BlockIncoming,
@@ -612,6 +612,18 @@ func (r *meshRunner) ServiceObservations() []mesh.ServiceObservation {
 		return nil
 	}
 	return ctrl.ServiceObservations()
+}
+
+// SelfServices returns the coordinator-confirmed services for this node from
+// the latest netmap, or nil when the mesh is down.
+func (r *meshRunner) SelfServices() []mesh.DeclaredService {
+	r.mu.Lock()
+	ctrl := r.ctrl
+	r.mu.Unlock()
+	if ctrl == nil {
+		return nil
+	}
+	return ctrl.SelfServices()
 }
 
 // STUNServers returns the live DERP map's STUN endpoints (home region first),
@@ -768,12 +780,19 @@ func (r *meshRunner) MeshStatus() localweb.MeshStatus {
 					Name: sv.Name, Proto: sv.Proto, Port: sv.Port,
 				})
 			}
+			var peerAliases []localweb.MeshSubnetAlias
+			for _, a := range f.SubnetAliases {
+				peerAliases = append(peerAliases, localweb.MeshSubnetAlias{
+					Alias: a.Alias.String(), Real: a.Real.String(),
+				})
+			}
 			ms.Peers = append(ms.Peers, localweb.MeshPeer{
 				PublicKey:        p.PublicKey,
 				Name:             f.Name,
 				Services:         svcs,
 				OS:               f.OS,
 				AllowedIPs:       p.AllowedIPs,
+				SubnetAliases:    peerAliases,
 				LastHandshakeSec: p.LastHandshakeSec,
 				RxBytes:          p.RxBytes,
 				TxBytes:          p.TxBytes,

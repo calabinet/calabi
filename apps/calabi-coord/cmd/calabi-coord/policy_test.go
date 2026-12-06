@@ -12,8 +12,8 @@ import (
 )
 
 // selfHostedEnv states the whole environment wire() reads, for a self-hosted
-// coordinator with no database whose ACL comes from policyFile, so a case can't
-// inherit a DSN, an identity service or a DERP map from the shell.
+// coordinator with no database, so a case can't inherit a DSN, an identity
+// service or a DERP map from the shell.
 func selfHostedEnv(t *testing.T, policyFile string) {
 	t.Helper()
 	for _, p := range []string{envPrefix, legacyEnvPrefix} {
@@ -29,26 +29,8 @@ func selfHostedEnv(t *testing.T, policyFile string) {
 	}
 	t.Setenv("CALABI_DB_DSN", "")
 	t.Setenv("QUOTA_SVC_ADDR", "")
-	// Self-hosted, wire() creates a relay grant key, by default in the working
-	// directory: under go test, the source tree.
 	t.Setenv(envPrefix+"_"+relayGrantKeyEnv, filepath.Join(t.TempDir(), "coord-grant.key"))
 	t.Setenv(envPrefix+"_POLICY_FILE", policyFile)
-}
-
-// wireWithPolicyFile starts the coordinator's real wiring with doc as its
-// CALABI_COORD_POLICY_FILE.
-func wireWithPolicyFile(t *testing.T, doc string) *core.Coordinator {
-	t.Helper()
-	path := filepath.Join(t.TempDir(), "acl.json")
-	if err := os.WriteFile(path, []byte(doc), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	selfHostedEnv(t, path)
-	coord, _, err := wire(quietLogger())
-	if err != nil {
-		t.Fatalf("wire: %v", err)
-	}
-	return coord
 }
 
 func registerTagged(t *testing.T, coord *core.Coordinator, name string, keyByte byte, tags ...string) *core.Node {
@@ -64,12 +46,54 @@ func registerTagged(t *testing.T, coord *core.Coordinator, name string, keyByte 
 	return n
 }
 
-// The policy file decides "who reaches whom, on which ports"
-// (docs/self-hosting.md). With nothing saved through the admin API the file is
-// only ACLFilter's fallback, and its ports still have to reach the filter the
-// destination enforces — not just its peer list.
-func TestPolicyFilePortsReachThePacketFilter(t *testing.T) {
-	coord := wireWithPolicyFile(t, `{"acls":[{"action":"accept","src":["tag:dev"],"dst":["tag:db"],"ports":["5432"]}]}`)
+// Self-hosted coordinators always run full-mesh (allow-all) with ACL and
+// connection records disabled; those capabilities are reserved for the platform.
+func TestSelfHostedEnforcesAllowAllAndDisablesACLAndConnRecords(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "acl.json")
+	if err := os.WriteFile(path, []byte(`{"acls":[{"action":"accept","src":["tag:dev"],"dst":["tag:db"],"ports":["5432"]}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	selfHostedEnv(t, path)
+	coord, _, err := wire(quietLogger())
+	if err != nil {
+		t.Fatalf("wire: %v", err)
+	}
+	if coord.ACL != nil || coord.ACLRevisions != nil || coord.ConnRecords != nil {
+		t.Fatalf("self-hosted coord should not wire ACL/ACLRevisions/ConnRecords: acl=%v revs=%v conn=%v",
+			coord.ACL != nil, coord.ACLRevisions != nil, coord.ConnRecords != nil)
+	}
+	dev := registerTagged(t, coord, "dev", 1, "tag:dev")
+	other := registerTagged(t, coord, "other", 2, "tag:other")
+
+	nm, err := coord.NetMapFor(context.Background(), other.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(nm.Peers) != 1 || nm.Peers[0].ID != dev.ID {
+		t.Fatalf("other's peers = %+v, want allow-all including dev", nm.Peers)
+	}
+	want := []core.FilterRule{{
+		SrcCIDRs: []string{"0.0.0.0/0", "::/0"},
+		DstPorts: []core.PortRange{{First: 0, Last: 65535}},
+	}}
+	if !reflect.DeepEqual(nm.PacketFilter, want) {
+		t.Fatalf("other's filter = %+v, want allow-all %+v", nm.PacketFilter, want)
+	}
+}
+
+// Platform fallback policy file still compiles ports into the packet filter.
+func TestPlatformPolicyFilePortsReachThePacketFilter(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "acl.json")
+	if err := os.WriteFile(path, []byte(`{"acls":[{"action":"accept","src":["tag:dev"],"dst":["tag:db"],"ports":["5432"]}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	selfHostedEnv(t, path)
+	coord := &core.Coordinator{
+		Nodes:  core.NewMemNodeStore(),
+		IPAM:   core.NewMemIPAM(),
+		Policy: core.ACLFilter{Fallback: policyStore(quietLogger())},
+		DERP:   core.StaticDERP{},
+	}
 	dev := registerTagged(t, coord, "dev", 1, "tag:dev")
 	db := registerTagged(t, coord, "db", 2, "tag:db")
 
@@ -86,21 +110,5 @@ func TestPolicyFilePortsReachThePacketFilter(t *testing.T) {
 	}}
 	if !reflect.DeepEqual(nm.PacketFilter, want) {
 		t.Fatalf("db's filter = %+v, want %+v", nm.PacketFilter, want)
-	}
-}
-
-// "A file that is broken when the coordinator starts denies all traffic"
-// (docs/self-hosting.md): in the filter as well as the peer list.
-func TestPolicyFileBrokenAtStartDeniesInTheFilterToo(t *testing.T) {
-	coord := wireWithPolicyFile(t, `{"acls": [`)
-	registerTagged(t, coord, "dev", 1, "tag:dev")
-	db := registerTagged(t, coord, "db", 2, "tag:db")
-
-	nm, err := coord.NetMapFor(context.Background(), db.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(nm.Peers) != 0 || len(nm.PacketFilter) != 0 {
-		t.Fatalf("peers = %+v, filter = %+v; want neither", nm.Peers, nm.PacketFilter)
 	}
 }

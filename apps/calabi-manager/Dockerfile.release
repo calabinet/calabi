@@ -1,0 +1,31 @@
+# syntax=docker/dockerfile:1.7
+#
+# RELEASE image for Calabi Manager, published as
+# docker.io/calabinet/calabi-manager — paired with calabinet/calabi-coord for
+# self-hosted deployments.
+#
+# Compiles nothing: packages the prebuilt binary from the release archive,
+# matching apps/calabi-coord/Dockerfile.release.
+
+FROM alpine:3.20
+
+ARG TARGETARCH
+
+LABEL org.opencontainers.image.title="calabi-manager" \
+      org.opencontainers.image.description="Calabi self-hosted administration web UI" \
+      org.opencontainers.image.source="https://github.com/calabinet/calabi" \
+      org.opencontainers.image.vendor="Calabi"
+
+RUN addgroup -S calabi && adduser -S -G calabi calabi && \
+    mkdir -p /data && chown calabi:calabi /data
+
+ENV CALABI_MANAGER_ADDR=127.0.0.1:9510 \
+    CALABI_MANAGER_DATA_DIR=/data
+
+WORKDIR /data
+VOLUME /data
+
+COPY --chmod=0755 ${TARGETARCH}/calabi-manager /usr/local/bin/calabi-manager
+
+USER calabi:calabi
+ENTRYPOINT ["/usr/local/bin/calabi-manager"]

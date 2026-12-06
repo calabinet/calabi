@@ -47,15 +47,23 @@ func runClientsRegister(args []string) int {
 		fmt.Fprintln(os.Stderr, "calabi clients register:", friendlyCLIError(err))
 		return 1
 	}
-	if cfg == nil || cfg.User.ID == 0 {
-		fmt.Fprintln(os.Stderr, "calabi clients register: not logged in (run `calabi login` first)")
+	if cfg == nil {
+		cfg = &creds.Config{}
+	}
+	switch token, kind := resolveCredential(); kind {
+	case credAPIKey:
+		err = clientreg.EnsureAgent(cfg, bffURL(), version, token)
+	case credLogin:
+		err = clientreg.Ensure(cfg, bffURL(), version)
+	default:
+		fmt.Fprintln(os.Stderr, "calabi clients register: sign in or configure an organization API key")
 		return 1
 	}
-	if err := clientreg.Ensure(cfg, bffURL(), version); err != nil {
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "calabi clients register:", friendlyCLIError(err))
 		return 1
 	}
-	fmt.Printf("  registered client id=%d on host=%s os=%s/%s\n",
+	fmt.Printf("  registered device id=%d on host=%s os=%s/%s\n",
 		cfg.DeviceID, hostnameOr("?"), runtime.GOOS, runtime.GOARCH)
 	return 0
 }

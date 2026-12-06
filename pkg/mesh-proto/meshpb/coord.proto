@@ -263,6 +263,10 @@ message RegisterNodeRequest {
   // newer clients retain existing legacy aliases without requesting new ones.
   optional bool host_aliases_supported = 16;
   repeated string host_alias_requests = 17; // IPv4 /32 within advertised routes
+  // Optional display metadata. Absent on legacy clients.
+  string client_type = 18;
+  string app_version = 19;
+  string core_version = 20;
 }
 
 // DeclaredService is one entry of RegisterNodeRequest.declared_services.
@@ -789,6 +793,9 @@ message Peer {
   // "darwin"). Empty from a node that enrolled before this was collected —
   // render nothing then, not "unknown", which reads as a finding.
   string os = 10;
+  // Active stand-in address mappings for routes advertised by this peer.
+  // Display metadata only: WireGuard cryptokey routing still uses allowed_ips.
+  repeated SubnetAlias subnet_aliases = 17;
 }
 
 // PeerService is what one peer publishes about a service it offers: the three

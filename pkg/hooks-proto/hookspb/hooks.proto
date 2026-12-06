@@ -57,12 +57,15 @@ service IdentityHooks {
   // at enrollment. An implementation that cannot answer returns an error, and
   // the node is refused — it can still enroll with its credential.
   rpc CheckEnrollment(CheckEnrollmentRequest) returns (CheckEnrollmentResponse);
+  rpc GetDeviceMeshPolicy(GetDeviceMeshPolicyRequest) returns (GetDeviceMeshPolicyResponse);
 }
 
 // [mirrors calabi.v1.control_plane.ValidateTokenRequest]
 message ValidateTokenRequest {
   string access_token  = 1;
   int64  caller_org_id = 2;
+  string device_public_key = 3;
+  bool edge_admission = 4;
 }
 
 // [mirrors calabi.v1.control_plane.ValidateTokenResponse]
@@ -75,6 +78,7 @@ message ValidateTokenResponse {
   repeated string           roles      = 5;
   // Populated when valid=false.
   ErrorDetail               error      = 6;
+  int64                     device_id  = 7;
 }
 
 // [mirrors calabi.v1.control_plane.ErrorDetail]
@@ -126,12 +130,36 @@ message CheckEnrollmentRequest {
   int64 user_id    = 2;
   // An API key: still exists, not revoked, not expired, still the org's.
   int64 api_key_id = 3;
+  // Optional public key whose possession the trusted caller has verified.
+  // If present, the device must have an active binding in this principal's
+  // organization. Absence keeps the principal-only enrollment check.
+  string device_public_key = 4;
+  // Migration compatibility for installations without a key binding.
+  // A suspended binding is refused regardless of this flag.
+  bool allow_unbound_device = 5;
 }
 
 message CheckEnrollmentResponse {
   bool   valid  = 1;
   // Why not, for the coordinator's log. Empty when valid.
   string reason = 2;
+  // Set only for a verified device_public_key with an active binding.
+  int64 device_id = 3;
+}
+
+message GetDeviceMeshPolicyRequest {
+  int64 after_device_id = 1;
+}
+message GetDeviceMeshPolicyResponse {
+  repeated int64 proof_required_org_ids = 1;
+  repeated DeviceMeshBinding bindings = 2;
+  int64 next_device_id = 3;
+}
+message DeviceMeshBinding {
+  int64 org_id = 1;
+  int64 user_id = 2;
+  string public_key = 3;
+  bool suspended = 4;
 }
 
 // ===================== quota-svc =====================

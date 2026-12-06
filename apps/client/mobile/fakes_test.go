@@ -263,11 +263,12 @@ type fakeCoord struct {
 	ephs          map[string][meshproto.KeyLen]byte
 	seq           int
 	lastReg       *meshpb.RegisterNodeRequest
+	updates       chan *meshpb.NetMap
 }
 
 func startFakeCoord(t *testing.T, nm *meshpb.NetMap) (*fakeCoord, string) {
 	t.Helper()
-	f := &fakeCoord{netmap: nm, pending: map[string]meshproto.RegisterChallenge{}, ephs: map[string][meshproto.KeyLen]byte{}}
+	f := &fakeCoord{netmap: nm, pending: map[string]meshproto.RegisterChallenge{}, ephs: map[string][meshproto.KeyLen]byte{}, updates: make(chan *meshpb.NetMap, 8)}
 	lis, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -326,8 +327,26 @@ func (f *fakeCoord) PullNetMap(_ *meshpb.PullNetMapRequest, stream meshpb.Coordi
 	if err := stream.Send(nm); err != nil {
 		return err
 	}
-	<-stream.Context().Done()
-	return stream.Context().Err()
+	for {
+		select {
+		case <-stream.Context().Done():
+			return stream.Context().Err()
+		case next := <-f.updates:
+			if err := stream.Send(next); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+func (f *fakeCoord) pushNetMap(nm *meshpb.NetMap) {
+	f.mu.Lock()
+	if nm.Self != nil && nm.Self.NodeKey == "" && f.netmap != nil && f.netmap.Self != nil {
+		nm.Self.NodeKey = f.netmap.Self.NodeKey
+	}
+	f.netmap = nm
+	f.mu.Unlock()
+	f.updates <- nm
 }
 
 func (f *fakeCoord) ReportEndpoints(context.Context, *meshpb.ReportEndpointsRequest) (*meshpb.ReportEndpointsResponse, error) {

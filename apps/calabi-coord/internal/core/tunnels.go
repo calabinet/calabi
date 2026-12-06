@@ -67,6 +67,7 @@ type TunnelStore interface {
 	// goes, a name it reported before keeps its id and FirstSeen.
 	ReplaceTunnels(ctx context.Context, t MeshnetID, nodeID int64, list []Tunnel, now time.Time) error
 	ListTunnels(ctx context.Context, t MeshnetID) ([]Tunnel, error)
+	DeleteTunnel(ctx context.Context, t MeshnetID, nodeID int64, name string) error
 	DeleteTunnelsOf(ctx context.Context, nodeID int64) error
 }
 
@@ -101,8 +102,12 @@ func (c *Coordinator) ReportTunnels(ctx context.Context, node *Node, reports []T
 	if c.Tunnels == nil {
 		return nil
 	}
-	if len(reports) > maxTunnelsPerReport {
-		reports = reports[:maxTunnelsPerReport]
+	limit := maxTunnelsPerReport
+	if set, err := c.EndpointSettings(ctx); err == nil && set.MaxTunnelsPerNode > 0 && set.MaxTunnelsPerNode < limit {
+		limit = set.MaxTunnelsPerNode
+	}
+	if len(reports) > limit {
+		reports = reports[:limit]
 	}
 	hour := now.UTC().Truncate(time.Hour)
 	seen := map[string]bool{}
@@ -215,6 +220,41 @@ func (c *Coordinator) MeshnetTunnels(ctx context.Context, t MeshnetID, now time.
 		return out[i].Name < out[j].Name
 	})
 	return out, nil
+}
+
+// DeleteTunnel removes one reported tunnel row belonging to meshnet t.
+func (c *Coordinator) DeleteTunnel(ctx context.Context, t MeshnetID, nodeID int64, name string) error {
+	if c.Tunnels == nil {
+		return nil
+	}
+	name = strings.TrimSpace(name)
+	if nodeID <= 0 || name == "" {
+		return fmt.Errorf("core: node_id and name are required")
+	}
+	return c.Tunnels.DeleteTunnel(ctx, t, nodeID, name)
+}
+
+// PurgeOfflineTunnels removes every reported tunnel in meshnet t that is not
+// currently online on an online device.
+func (c *Coordinator) PurgeOfflineTunnels(ctx context.Context, t MeshnetID, now time.Time) (int, error) {
+	if c.Tunnels == nil {
+		return 0, nil
+	}
+	views, err := c.MeshnetTunnels(ctx, t, now)
+	if err != nil {
+		return 0, err
+	}
+	removed := 0
+	for _, tn := range views {
+		if tn.Status == "online" && tn.NodeOnline {
+			continue
+		}
+		if err := c.Tunnels.DeleteTunnel(ctx, t, tn.NodeID, tn.Name); err != nil {
+			return removed, err
+		}
+		removed++
+	}
+	return removed, nil
 }
 
 // TunnelReportFresh is how long a report keeps its device counted as up for
@@ -387,6 +427,28 @@ func (s *MemTunnelStore) ListTunnels(_ context.Context, t MeshnetID) ([]Tunnel, 
 		}
 	}
 	return out, nil
+}
+
+func (s *MemTunnelStore) DeleteTunnel(_ context.Context, t MeshnetID, nodeID int64, name string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	list := s.byNode[nodeID]
+	if len(list) == 0 {
+		return nil
+	}
+	kept := make([]Tunnel, 0, len(list))
+	for _, tn := range list {
+		if tn.Meshnet == t && tn.Name == name {
+			continue
+		}
+		kept = append(kept, tn)
+	}
+	if len(kept) == 0 {
+		delete(s.byNode, nodeID)
+	} else {
+		s.byNode[nodeID] = kept
+	}
+	return nil
 }
 
 func (s *MemTunnelStore) DeleteTunnelsOf(_ context.Context, nodeID int64) error {

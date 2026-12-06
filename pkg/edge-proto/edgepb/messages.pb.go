@@ -1212,16 +1212,14 @@ type EdgeNode struct {
 	// disabled).
 	InternalAddr string `protobuf:"bytes,8,opt,name=internal_addr,json=internalAddr,proto3" json:"internal_addr,omitempty"`
 	// edge_class buckets the platform edge pool for plan-tier routing.
-	//
-	//	"shared"    — the default pool every plan may land on.
-	//	"dedicated" — the paid "independent pool". Plans entitled with
-	//	              features.dedicated_edge (any PAID plan — Basic/Pro/Business/
-	//	              Custom since 2026-06-22) are routed here; FREE is HARD-
-	//	              filtered off it by bff-console so the free crowd can't
-	//	              contend a paying org's pooled capacity (the per-org token
-	//	              bucket already caps RATE — dedicated buys contention/uplink-
-	//	              headroom isolation, not a higher cap).
-	//
+	//   "shared"    — the default pool every plan may land on.
+	//   "dedicated" — the paid "independent pool". Plans entitled with
+	//                 features.dedicated_edge (any PAID plan — Basic/Pro/Business/
+	//                 Custom since 2026-06-22) are routed here; FREE is HARD-
+	//                 filtered off it by bff-console so the free crowd can't
+	//                 contend a paying org's pooled capacity (the per-org token
+	//                 bucket already caps RATE — dedicated buys contention/uplink-
+	//                 headroom isolation, not a higher cap).
 	// Self-declared by the edge in its config (edge_class:); empty is treated
 	// as "shared" everywhere, so legacy/unset edges keep serving every plan.
 	// BYOI (owned) edges ignore this — they're always offered to their owner.
@@ -2678,9 +2676,11 @@ type PresenceClient struct {
 	// genuine re-home wins instantly (newer epoch); a stale straggler
 	// can't. 0 = legacy edge that didn't supply it; the server then
 	// falls back to last-writer-wins for that report (pre-guard behavior).
-	ConnEpoch     int64 `protobuf:"varint,3,opt,name=conn_epoch,json=connEpoch,proto3" json:"conn_epoch,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	ConnEpoch      int64  `protobuf:"varint,3,opt,name=conn_epoch,json=connEpoch,proto3" json:"conn_epoch,omitempty"`
+	SessionId      string `protobuf:"bytes,4,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	DeviceVerified bool   `protobuf:"varint,5,opt,name=device_verified,json=deviceVerified,proto3" json:"device_verified,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *PresenceClient) Reset() {
@@ -2732,6 +2732,20 @@ func (x *PresenceClient) GetConnEpoch() int64 {
 		return x.ConnEpoch
 	}
 	return 0
+}
+
+func (x *PresenceClient) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *PresenceClient) GetDeviceVerified() bool {
+	if x != nil {
+		return x.DeviceVerified
+	}
+	return false
 }
 
 // [mirrored from proto/calabi/v1/control_plane/tunnel.proto]
@@ -3172,9 +3186,10 @@ type ReportClientPresenceResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// upserted_count is the number of rows touched. Diagnostic only;
 	// callers do not need to inspect it.
-	UpsertedCount int32 `protobuf:"varint,1,opt,name=upserted_count,json=upsertedCount,proto3" json:"upserted_count,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	UpsertedCount   int32    `protobuf:"varint,1,opt,name=upserted_count,json=upsertedCount,proto3" json:"upserted_count,omitempty"`
+	CloseSessionIds []string `protobuf:"bytes,2,rep,name=close_session_ids,json=closeSessionIds,proto3" json:"close_session_ids,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *ReportClientPresenceResponse) Reset() {
@@ -3212,6 +3227,13 @@ func (x *ReportClientPresenceResponse) GetUpsertedCount() int32 {
 		return x.UpsertedCount
 	}
 	return 0
+}
+
+func (x *ReportClientPresenceResponse) GetCloseSessionIds() []string {
+	if x != nil {
+		return x.CloseSessionIds
+	}
+	return nil
 }
 
 // [mirrored from proto/calabi/v1/control_plane/tunnel.proto]
@@ -4013,9 +4035,11 @@ type ValidateTokenRequest struct {
 	// for single-tenant BYOI edges). When set, identity-svc returns
 	// valid=false unless the token's org matches — a BYOI edge may only
 	// authenticate its own org's clients.
-	CallerOrgId   int64 `protobuf:"varint,2,opt,name=caller_org_id,json=callerOrgId,proto3" json:"caller_org_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	CallerOrgId     int64  `protobuf:"varint,2,opt,name=caller_org_id,json=callerOrgId,proto3" json:"caller_org_id,omitempty"`
+	DevicePublicKey string `protobuf:"bytes,3,opt,name=device_public_key,json=devicePublicKey,proto3" json:"device_public_key,omitempty"`
+	EdgeAdmission   bool   `protobuf:"varint,4,opt,name=edge_admission,json=edgeAdmission,proto3" json:"edge_admission,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *ValidateTokenRequest) Reset() {
@@ -4062,6 +4086,20 @@ func (x *ValidateTokenRequest) GetCallerOrgId() int64 {
 	return 0
 }
 
+func (x *ValidateTokenRequest) GetDevicePublicKey() string {
+	if x != nil {
+		return x.DevicePublicKey
+	}
+	return ""
+}
+
+func (x *ValidateTokenRequest) GetEdgeAdmission() bool {
+	if x != nil {
+		return x.EdgeAdmission
+	}
+	return false
+}
+
 // [mirrored from proto/calabi/v1/control_plane/identity.proto]
 type ValidateTokenResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -4071,6 +4109,7 @@ type ValidateTokenResponse struct {
 	ExpiresAt     *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
 	Roles         []string               `protobuf:"bytes,5,rep,name=roles,proto3" json:"roles,omitempty"` // org_id:role pairs, e.g. "1:owner"
 	Error         *ErrorDetail           `protobuf:"bytes,6,opt,name=error,proto3" json:"error,omitempty"` // populated when valid=false
+	DeviceId      int64                  `protobuf:"varint,7,opt,name=device_id,json=deviceId,proto3" json:"device_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4145,6 +4184,13 @@ func (x *ValidateTokenResponse) GetError() *ErrorDetail {
 		return x.Error
 	}
 	return nil
+}
+
+func (x *ValidateTokenResponse) GetDeviceId() int64 {
+	if x != nil {
+		return x.DeviceId
+	}
+	return 0
 }
 
 var File_edgepb_messages_proto protoreflect.FileDescriptor
@@ -4351,12 +4397,15 @@ const file_edgepb_messages_proto_rawDesc = "" +
 	"\fPageResponse\x12&\n" +
 	"\x0fnext_page_token\x18\x01 \x01(\tR\rnextPageToken\x12\x1d\n" +
 	"\n" +
-	"total_size\x18\x02 \x01(\x05R\ttotalSize\"c\n" +
+	"total_size\x18\x02 \x01(\x05R\ttotalSize\"\xab\x01\n" +
 	"\x0ePresenceClient\x12\x1b\n" +
 	"\tclient_id\x18\x01 \x01(\x03R\bclientId\x12\x15\n" +
 	"\x06org_id\x18\x02 \x01(\x03R\x05orgId\x12\x1d\n" +
 	"\n" +
-	"conn_epoch\x18\x03 \x01(\x03R\tconnEpoch\"\xa5\x02\n" +
+	"conn_epoch\x18\x03 \x01(\x03R\tconnEpoch\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x04 \x01(\tR\tsessionId\x12'\n" +
+	"\x0fdevice_verified\x18\x05 \x01(\bR\x0edeviceVerified\"\xa5\x02\n" +
 	"\x14ReclaimTunnelRequest\x12\x1b\n" +
 	"\ttunnel_id\x18\x01 \x01(\x03R\btunnelId\x12'\n" +
 	"\x10new_edge_node_id\x18\x02 \x01(\x03R\rnewEdgeNodeId\x12-\n" +
@@ -4395,9 +4444,10 @@ const file_edgepb_messages_proto_rawDesc = "" +
 	"\x0fedge_node_label\x18\x02 \x01(\tR\redgeNodeLabel\x12\x1d\n" +
 	"\n" +
 	"client_ids\x18\x03 \x03(\x03R\tclientIds\x12<\n" +
-	"\aclients\x18\x04 \x03(\v2\".calabi.v1.bff_edge.PresenceClientR\aclients\"E\n" +
+	"\aclients\x18\x04 \x03(\v2\".calabi.v1.bff_edge.PresenceClientR\aclients\"q\n" +
 	"\x1cReportClientPresenceResponse\x12%\n" +
-	"\x0eupserted_count\x18\x01 \x01(\x05R\rupsertedCount\"\x86\x01\n" +
+	"\x0eupserted_count\x18\x01 \x01(\x05R\rupsertedCount\x12*\n" +
+	"\x11close_session_ids\x18\x02 \x03(\tR\x0fcloseSessionIds\"\x86\x01\n" +
 	"\x13ReportStatusRequest\x12\x1b\n" +
 	"\ttunnel_id\x18\x01 \x01(\x03R\btunnelId\x12\x16\n" +
 	"\x06status\x18\x02 \x01(\tR\x06status\x12\x16\n" +
@@ -4464,10 +4514,12 @@ const file_edgepb_messages_proto_rawDesc = "" +
 	"\bapproval\x18\x18 \x01(\tR\bapproval\x12&\n" +
 	"\x0fcreator_user_id\x18\x14 \x01(\x03R\rcreatorUserId\x12%\n" +
 	"\x0eupstream_state\x18\x15 \x01(\tR\rupstreamState\x12%\n" +
-	"\x0eupstream_error\x18\x16 \x01(\tR\rupstreamError\"]\n" +
+	"\x0eupstream_error\x18\x16 \x01(\tR\rupstreamError\"\xb0\x01\n" +
 	"\x14ValidateTokenRequest\x12!\n" +
 	"\faccess_token\x18\x01 \x01(\tR\vaccessToken\x12\"\n" +
-	"\rcaller_org_id\x18\x02 \x01(\x03R\vcallerOrgId\"\xed\x01\n" +
+	"\rcaller_org_id\x18\x02 \x01(\x03R\vcallerOrgId\x12*\n" +
+	"\x11device_public_key\x18\x03 \x01(\tR\x0fdevicePublicKey\x12%\n" +
+	"\x0eedge_admission\x18\x04 \x01(\bR\redgeAdmission\"\x8a\x02\n" +
 	"\x15ValidateTokenResponse\x12\x14\n" +
 	"\x05valid\x18\x01 \x01(\bR\x05valid\x12\x17\n" +
 	"\auser_id\x18\x02 \x01(\x03R\x06userId\x12\x1d\n" +
@@ -4476,7 +4528,8 @@ const file_edgepb_messages_proto_rawDesc = "" +
 	"\n" +
 	"expires_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x12\x14\n" +
 	"\x05roles\x18\x05 \x03(\tR\x05roles\x125\n" +
-	"\x05error\x18\x06 \x01(\v2\x1f.calabi.v1.bff_edge.ErrorDetailR\x05errorB7Z5github.com/calabi/calabi/pkg/edge-proto/edgepb;edgepbb\x06proto3"
+	"\x05error\x18\x06 \x01(\v2\x1f.calabi.v1.bff_edge.ErrorDetailR\x05error\x12\x1b\n" +
+	"\tdevice_id\x18\a \x01(\x03R\bdeviceIdB7Z5github.com/calabi/calabi/pkg/edge-proto/edgepb;edgepbb\x06proto3"
 
 var (
 	file_edgepb_messages_proto_rawDescOnce sync.Once
