@@ -83,11 +83,6 @@ service of ours.
 
 Desktop, Android, and OpenWrt clients are maintained in [calabi-desktop](https://github.com/calabinet/calabi-desktop), [calabi-android](https://github.com/calabinet/calabi-android), and [calabi-openwrt](https://github.com/calabinet/calabi-openwrt), each with independently versioned releases.
 
-The hosted platform at [calabi.net](https://calabi.net) runs this same data
-plane and adds the control plane around it: accounts and organizations, a
-managed edge fleet across regions, team access control, usage and billing, and
-a web console. That part is a separate product and is not in this repository.
-
 ---
 
 ## Core components

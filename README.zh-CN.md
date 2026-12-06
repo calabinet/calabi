@@ -81,10 +81,6 @@ Calabi 做两件事，都跑在你自己的服务器上：
 
 桌面版、Android 与 OpenWrt 客户端分别在 [calabi-desktop](https://github.com/calabinet/calabi-desktop)、[calabi-android](https://github.com/calabinet/calabi-android) 和 [calabi-openwrt](https://github.com/calabinet/calabi-openwrt) 维护，各自使用独立版本和 Release。
 
-托管平台 [calabi.net](https://calabi.net) 跑的是同一份数据面，在它外面加上控制面：
-账号与组织、托管在多个地域的边缘节点、团队权限、用量与计费，以及网页控制台。
-那部分是另一个产品，不在这个仓库里。
-
 ---
 
 ## 核心组件
