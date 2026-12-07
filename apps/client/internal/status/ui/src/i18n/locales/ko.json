@@ -85,7 +85,22 @@
     "desktop": "원격 데스크톱",
     "controls": "원격 데스크톱 제어",
     "minimize": "최소화",
-    "endRemote": "원격 연결 종료"
+    "endRemote": "원격 연결 종료",
+    "info": "연결 정보",
+    "infoClose": "연결 정보 닫기",
+    "infoResolution": "해상도",
+    "infoFps": "프레임 속도",
+    "infoBitrate": "수신 속도",
+    "infoGraphics": "그래픽",
+    "infoRenderer": "렌더러",
+    "infoDuration": "연결 시간",
+    "infoRenderNative": "네이티브 뷰",
+    "infoRenderCanvas": "Canvas",
+    "infoGraphicsClassic": "호환 그래픽",
+    "infoGraphicsGfx": "RDPGFX · 호환",
+    "infoGraphicsAvc420": "RDPGFX · H.264 (AVC420)",
+    "infoGraphicsAvc444": "RDPGFX · H.264 (AVC444)",
+    "infoGraphicsFallback": "호환 그래픽 (대체됨)"
   },
   "ssh": {
     "invalidPassword": "비밀번호에는 줄바꿈을 포함할 수 없으며 UTF-8 기준 1000바이트 이하여야 합니다.",

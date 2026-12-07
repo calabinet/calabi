@@ -85,7 +85,22 @@
     "desktop": "远程桌面",
     "controls": "远程桌面控制",
     "minimize": "最小化",
-    "endRemote": "结束远程"
+    "endRemote": "结束远程",
+    "info": "连接信息",
+    "infoClose": "关闭连接信息",
+    "infoResolution": "分辨率",
+    "infoFps": "帧率",
+    "infoBitrate": "接收速率",
+    "infoGraphics": "图形编码",
+    "infoRenderer": "渲染方式",
+    "infoDuration": "连接时长",
+    "infoRenderNative": "原生视图",
+    "infoRenderCanvas": "Canvas",
+    "infoGraphicsClassic": "兼容图形",
+    "infoGraphicsGfx": "RDPGFX · 兼容编码",
+    "infoGraphicsAvc420": "RDPGFX · H.264 (AVC420)",
+    "infoGraphicsAvc444": "RDPGFX · H.264 (AVC444)",
+    "infoGraphicsFallback": "兼容图形（已回退）"
   },
   "ssh": {
     "invalidPassword": "密码不能包含换行，UTF-8 编码不得超过 1000 字节。",

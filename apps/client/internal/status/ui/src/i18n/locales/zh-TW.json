@@ -85,7 +85,22 @@
     "desktop": "遠端桌面",
     "controls": "遠端桌面控制",
     "minimize": "最小化",
-    "endRemote": "結束遠端連線"
+    "endRemote": "結束遠端連線",
+    "info": "連線資訊",
+    "infoClose": "關閉連線資訊",
+    "infoResolution": "解析度",
+    "infoFps": "影格率",
+    "infoBitrate": "接收速率",
+    "infoGraphics": "圖形編碼",
+    "infoRenderer": "轉譯方式",
+    "infoDuration": "連線時長",
+    "infoRenderNative": "原生檢視",
+    "infoRenderCanvas": "Canvas",
+    "infoGraphicsClassic": "相容圖形",
+    "infoGraphicsGfx": "RDPGFX · 相容編碼",
+    "infoGraphicsAvc420": "RDPGFX · H.264 (AVC420)",
+    "infoGraphicsAvc444": "RDPGFX · H.264 (AVC444)",
+    "infoGraphicsFallback": "相容圖形（已回退）"
   },
   "ssh": {
     "invalidPassword": "密碼不可包含換行，UTF-8 編碼不得超過 1000 位元組。",

@@ -35,6 +35,18 @@ function invoke<T>(command: string, args?: unknown): Promise<T> {
 }
 
 export type RemoteSession = { id: string; name: string; protocol: "ssh" | "rdp" };
+export type RdpStats = {
+  width: number;
+  height: number;
+  frames: number;
+  received_bytes: number;
+  connected_ms: number;
+  sample_ms: number;
+  graphics_mode: number;
+  codecs_seen: number;
+  has_helper_stats: boolean;
+  native_rdp: boolean;
+};
 export type RemoteWorkspace = {
   active: string | null;
   fullscreen: boolean;
@@ -46,7 +58,7 @@ export type RemoteWorkspace = {
 };
 type WorkspaceRequest =
   | { op: "snapshot" | "minimize" }
-  | { op: "select" | "close"; id: string }
+  | { op: "select" | "close" | "rdp_stats"; id: string }
   | { op: "rdp_input"; id: string; kind: number; a: number; b: number; delta: number }
   | { op: "rdp_canvas_stats"; id: string; width: number; height: number; elapsed_ms: number; received: number; submitted: number; max_gap_ms: number }
   | { op: "fullscreen"; enabled?: boolean };

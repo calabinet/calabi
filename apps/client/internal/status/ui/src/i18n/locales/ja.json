@@ -85,7 +85,22 @@
     "desktop": "リモートデスクトップ",
     "controls": "リモートデスクトップの操作",
     "minimize": "最小化",
-    "endRemote": "接続を終了"
+    "endRemote": "接続を終了",
+    "info": "接続情報",
+    "infoClose": "接続情報を閉じる",
+    "infoResolution": "解像度",
+    "infoFps": "フレームレート",
+    "infoBitrate": "受信レート",
+    "infoGraphics": "グラフィックス",
+    "infoRenderer": "レンダラー",
+    "infoDuration": "接続時間",
+    "infoRenderNative": "ネイティブ表示",
+    "infoRenderCanvas": "Canvas",
+    "infoGraphicsClassic": "互換グラフィックス",
+    "infoGraphicsGfx": "RDPGFX · 互換",
+    "infoGraphicsAvc420": "RDPGFX · H.264 (AVC420)",
+    "infoGraphicsAvc444": "RDPGFX · H.264 (AVC444)",
+    "infoGraphicsFallback": "互換グラフィックス（フォールバック）"
   },
   "ssh": {
     "invalidPassword": "改行を含まない UTF-8 で 1000 バイト以内のパスワードを入力してください。",

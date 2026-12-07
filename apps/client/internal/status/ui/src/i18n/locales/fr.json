@@ -85,7 +85,22 @@
     "desktop": "Bureau à distance",
     "controls": "Commandes du Bureau à distance",
     "minimize": "Réduire",
-    "endRemote": "Terminer la session"
+    "endRemote": "Terminer la session",
+    "info": "Infos de connexion",
+    "infoClose": "Fermer les infos de connexion",
+    "infoResolution": "Résolution",
+    "infoFps": "Images/s",
+    "infoBitrate": "Débit reçu",
+    "infoGraphics": "Graphiques",
+    "infoRenderer": "Rendu",
+    "infoDuration": "Connecté",
+    "infoRenderNative": "Vue native",
+    "infoRenderCanvas": "Canvas",
+    "infoGraphicsClassic": "Graphiques compatibles",
+    "infoGraphicsGfx": "RDPGFX · Compatible",
+    "infoGraphicsAvc420": "RDPGFX · H.264 (AVC420)",
+    "infoGraphicsAvc444": "RDPGFX · H.264 (AVC444)",
+    "infoGraphicsFallback": "Graphiques compatibles (secours)"
   },
   "ssh": {
     "invalidPassword": "Le mot de passe est limité à 1000 octets UTF-8, sans saut de ligne.",

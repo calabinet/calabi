@@ -85,7 +85,22 @@
     "desktop": "Escritorio remoto",
     "controls": "Controles del escritorio remoto",
     "minimize": "Minimizar",
-    "endRemote": "Finalizar sesión remota"
+    "endRemote": "Finalizar sesión remota",
+    "info": "Información de conexión",
+    "infoClose": "Cerrar información de conexión",
+    "infoResolution": "Resolución",
+    "infoFps": "Fotogramas/s",
+    "infoBitrate": "Tasa de recepción",
+    "infoGraphics": "Gráficos",
+    "infoRenderer": "Renderizador",
+    "infoDuration": "Conectado",
+    "infoRenderNative": "Vista nativa",
+    "infoRenderCanvas": "Canvas",
+    "infoGraphicsClassic": "Gráficos compatibles",
+    "infoGraphicsGfx": "RDPGFX · Compatible",
+    "infoGraphicsAvc420": "RDPGFX · H.264 (AVC420)",
+    "infoGraphicsAvc444": "RDPGFX · H.264 (AVC444)",
+    "infoGraphicsFallback": "Gráficos compatibles (alternativo)"
   },
   "ssh": {
     "invalidPassword": "La contraseña no debe contener saltos de línea ni superar 1000 bytes UTF-8.",
