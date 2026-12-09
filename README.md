@@ -56,7 +56,7 @@ Calabi does two things, on servers you run yourself — with no external account
 Nothing here opens an inbound port on your laptop. In both modes the client dials out. `calabi-coord` and `calabi-edge` together are your server, paired with the optional `calabi-manager` web UI. A device joins once with an invite, and has endpoints and the mesh from then on; the mesh can be off on a device while its endpoints run.
 
 <p align="center">
-  <img src="docs/images/manager-mesh.en.png" width="800" alt="Calabi Manager — Mesh network overview">
+  <img src="docs/images/manager-mesh.en.png" width="100%" alt="Calabi Manager — Mesh network overview">
   <br>
   <sub><code>calabi-manager</code> — optional web UI for your self-hosted server: mesh overview, subnet &amp; service approvals, devices, endpoints, and invites.</sub>
 </p>
@@ -166,7 +166,7 @@ Each client repository pins its shared core dependency to a complete public comm
 Native desktop app for Windows (x64) and macOS (Universal). Installs the daemon as a background system service with a tray icon, embeds the local web console, and adds native Windows RDP, Linux SSH/SFTP workspaces, and mesh file transfers.
 
 <p align="center">
-  <a href="https://github.com/calabinet/calabi-desktop"><img src="https://raw.githubusercontent.com/calabinet/calabi-desktop/main/apps/client-desktop/docs/images/self-hosted-mesh-dark.png" width="760" alt="Calabi Desktop — self-hosted mesh interface in dark theme"></a>
+  <a href="https://github.com/calabinet/calabi-desktop"><img src="https://raw.githubusercontent.com/calabinet/calabi-desktop/main/apps/client-desktop/docs/images/self-hosted-mesh-dark.png" width="100%" alt="Calabi Desktop — self-hosted mesh interface in dark theme"></a>
   <br>
   <sub>Calabi Desktop — dark-theme self-hosted mesh view with remote access actions.</sub>
 </p>
@@ -176,7 +176,7 @@ Native desktop app for Windows (x64) and macOS (Universal). Installs the daemon 
 Native Android 8.0+ (`arm64-v8a`) app with no Google Play Services dependency. Joins your server by scanning an invite QR code, connects to your WireGuard mesh with subnet routes and exit devices, transfers files between devices, and includes a native mobile Windows RDP client.
 
 <p align="center">
-  <a href="https://github.com/calabinet/calabi-android"><img src="https://raw.githubusercontent.com/calabinet/calabi-android/main/apps/client-android/docs/images/android-showcase.png" width="760" alt="Calabi for Android — mesh devices, mobile RDP, and file transfers"></a>
+  <a href="https://github.com/calabinet/calabi-android"><img src="https://raw.githubusercontent.com/calabinet/calabi-android/main/apps/client-android/docs/images/android-showcase.png" width="100%" alt="Calabi for Android — mesh devices, mobile RDP, and file transfers"></a>
   <br>
   <sub>Calabi for Android — WireGuard mesh devices, native mobile RDP, and mesh file transfers.</sub>
 </p>
@@ -186,7 +186,7 @@ Native Android 8.0+ (`arm64-v8a`) app with no Google Play Services dependency. J
 OpenWrt packages (`calabi` and `luci-app-calabi`) for OpenWrt 23.05, 24.10, and 25.12 (`x86_64`) with `procd` and `fw4` integration. Turns your router into a mesh gateway with subnet routing, local service access, and on-demand network diagnostics from LuCI.
 
 <p align="center">
-  <a href="https://github.com/calabinet/calabi-openwrt"><img src="https://raw.githubusercontent.com/calabinet/calabi-openwrt/main/docs/images/openwrt-argon-overview.png" width="760" alt="Calabi for OpenWrt — LuCI overview page"></a>
+  <a href="https://github.com/calabinet/calabi-openwrt"><img src="https://raw.githubusercontent.com/calabinet/calabi-openwrt/main/docs/images/openwrt-argon-overview.png" width="100%" alt="Calabi for OpenWrt — LuCI overview page"></a>
   <br>
   <sub>Calabi for OpenWrt — native LuCI overview page in the Argon theme.</sub>
 </p>

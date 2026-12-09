@@ -59,7 +59,7 @@ Calabi 做两件事，都跑在你自己的服务器上——不需要账号，�
 两种模式都不需要在你的机器上开任何入站端口：连接都是客户端拨出去的。`calabi-coord` 和 `calabi-edge` 合起来就是你的服务器，并可搭配可选的 `calabi-manager` 网页管理台。设备用邀请入网一次，从此端点和组网都能用；组网可以在某台设备上关掉，它的端点照常运行。
 
 <p align="center">
-  <img src="docs/images/manager-mesh.zh-CN.png" width="800" alt="Calabi Manager — 组网管理页面">
+  <img src="docs/images/manager-mesh.zh-CN.png" width="100%" alt="Calabi Manager — 组网管理页面">
   <br>
   <sub><code>calabi-manager</code> —— 自建服务器的可选网页管理台：一屏查看组网概览，管理设备、子网与服务审批、端点和邀请。</sub>
 </p>
@@ -169,7 +169,7 @@ ping 100.64.0.2                  # 另一台设备，走 WireGuard
 Windows（x64）与 macOS（Universal）原生桌面客户端。支持将守护进程安装为开机自启系统服务与系统托盘、内置本地 Web 控制台，并提供原生 Windows RDP 远程桌面、Linux SSH/SFTP 终端与组网文件传送。
 
 <p align="center">
-  <a href="https://github.com/calabinet/calabi-desktop"><img src="https://raw.githubusercontent.com/calabinet/calabi-desktop/main/apps/client-desktop/docs/images/self-hosted-mesh-dark.png" width="760" alt="Calabi Desktop 深色主题自建组网界面（含远程访问入口）"></a>
+  <a href="https://github.com/calabinet/calabi-desktop"><img src="https://raw.githubusercontent.com/calabinet/calabi-desktop/main/apps/client-desktop/docs/images/self-hosted-mesh-dark.png" width="100%" alt="Calabi Desktop 深色主题自建组网界面（含远程访问入口）"></a>
   <br>
   <sub>Calabi Desktop —— 深色主题下的自建组网界面与远程访问入口。</sub>
 </p>
@@ -179,7 +179,7 @@ Windows（x64）与 macOS（Universal）原生桌面客户端。支持将守护�
 Android 8.0+（`arm64-v8a`）原生客户端，不依赖 Google Play 服务。支持应用内扫描邀请二维码入网、WireGuard 私有组网、子网路由与出口设备切换、组网文件传送，以及原生移动端 Windows RDP 远程桌面。
 
 <p align="center">
-  <a href="https://github.com/calabinet/calabi-android"><img src="https://raw.githubusercontent.com/calabinet/calabi-android/main/apps/client-android/docs/images/android-showcase.png" width="760" alt="Calabi for Android 界面一览：WireGuard 组网设备、原生移动端 RDP 与组网文件传送"></a>
+  <a href="https://github.com/calabinet/calabi-android"><img src="https://raw.githubusercontent.com/calabinet/calabi-android/main/apps/client-android/docs/images/android-showcase.png" width="100%" alt="Calabi for Android 界面一览：WireGuard 组网设备、原生移动端 RDP 与组网文件传送"></a>
   <br>
   <sub>Calabi for Android —— WireGuard 组网设备列表、原生移动端 RDP 与组网文件传送界面。</sub>
 </p>
@@ -189,7 +189,7 @@ Android 8.0+（`arm64-v8a`）原生客户端，不依赖 Google Play 服务。�
 面向 OpenWrt 23.05、24.10 与 25.12（`x86_64`）路由器的软件包（`calabi` 与 `luci-app-calabi`），集成 `procd` 服务与 `fw4` 防火墙规则。可在 LuCI 界面中直接配置组网、通告局域网子网路由、接入本地服务与执行按需网络诊断。
 
 <p align="center">
-  <a href="https://github.com/calabinet/calabi-openwrt"><img src="https://raw.githubusercontent.com/calabinet/calabi-openwrt/main/docs/images/openwrt-argon-overview.png" width="760" alt="OpenWrt Argon 主题下的 Calabi LuCI 概览页"></a>
+  <a href="https://github.com/calabinet/calabi-openwrt"><img src="https://raw.githubusercontent.com/calabinet/calabi-openwrt/main/docs/images/openwrt-argon-overview.png" width="100%" alt="OpenWrt Argon 主题下的 Calabi LuCI 概览页"></a>
   <br>
   <sub>Calabi for OpenWrt —— OpenWrt Argon 主题下的原生 LuCI 概览页。</sub>
 </p>
