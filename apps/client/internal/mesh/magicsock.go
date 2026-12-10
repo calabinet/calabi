@@ -22,6 +22,7 @@ import (
 // The read loop demultiplexes them — STUN responses to the reflexive probe,
 // DISCO to the probe engine, everything else to the WireGuard bind.
 type magicSock struct {
+	connMu sync.RWMutex
 	conn   *net.UDPConn
 	port   uint16
 	disco  DiscoPrivateKey // authenticates the DISCO exchange (never the traffic key)
@@ -39,13 +40,16 @@ type magicSock struct {
 	txErrors  atomic.Uint64
 	bufs      sockBufSizes
 
-	mu         sync.Mutex
-	closed     bool
-	stunWait   map[stun.TxID]chan netip.AddrPort // in-flight reflexive probes
-	advertised []netip.AddrPort                  // latest reported local+reflexive endpoints (public first)
-	onPong     func(peer meshproto.DiscoKey, tx discoTxID, from netip.AddrPort)
-	onPing     func(peer meshproto.DiscoKey, from netip.AddrPort)
-	pongQueue  func(meshproto.DiscoKey, discoTxID, netip.AddrPort)
+	mu              sync.Mutex
+	closed          bool
+	stunWait        map[stun.TxID]chan netip.AddrPort // in-flight reflexive probes
+	advertised      []netip.AddrPort                  // latest reported local+reflexive endpoints (public first)
+	lastReflexive   netip.AddrPort                    // most recent STUN-confirmed public endpoint for this socket
+	lastReflexiveAt time.Time
+	stunFailStreak  int
+	onPong          func(peer meshproto.DiscoKey, tx discoTxID, from netip.AddrPort)
+	onPing          func(peer meshproto.DiscoKey, from netip.AddrPort)
+	pongQueue       func(meshproto.DiscoKey, discoTxID, netip.AddrPort)
 	// onSrc is told the source address of every authenticated DISCO packet, so the
 	// bind can attribute later WireGuard packets from that address to the peer.
 	onSrc func(peer meshproto.DiscoKey, from netip.AddrPort)
@@ -57,7 +61,11 @@ type magicSock struct {
 
 // stunProbeTimeout bounds one reflexive-address lookup; the periodic endpoint
 // report retries, so a single lost STUN exchange isn't fatal.
-const stunProbeTimeout = 2 * time.Second
+const (
+	stunProbeTimeout        = 2 * time.Second
+	stunFallbackMaxFailures = 2
+	stunFallbackMaxAge      = 5 * time.Minute
+)
 
 // newMagicSock opens the direct-path UDP socket and starts its receive loop. The
 // port is ephemeral and stable for the session; Endpoints() advertises it, and
@@ -90,14 +98,28 @@ func newMagicSock(disco DiscoPrivateKey, logger *slog.Logger) (*magicSock, error
 	return m, nil
 }
 
+func (m *magicSock) activeConn() *net.UDPConn {
+	m.connMu.RLock()
+	conn := m.conn
+	m.connMu.RUnlock()
+	return conn
+}
+
 // readLoop demultiplexes inbound datagrams on the shared UDP port: STUN responses
 // go to the pending reflexive probe, DISCO probes to the hole-punching handler,
 // and WireGuard packets to the bind (a peer that punched through to us). Anything
 // else is dropped — the port is public, so unsolicited junk arrives.
 func (m *magicSock) readLoop() {
+	m.readLoopConn(m.activeConn())
+}
+
+func (m *magicSock) readLoopConn(conn *net.UDPConn) {
+	if conn == nil {
+		return
+	}
 	buf := make([]byte, 1500)
 	for {
-		n, fromUDP, err := m.conn.ReadFromUDPAddrPort(buf)
+		n, fromUDP, err := conn.ReadFromUDPAddrPort(buf)
 		if err != nil {
 			return // socket closed
 		}
@@ -272,13 +294,105 @@ func (m *magicSock) setWGHandler(h func(netip.AddrPort, []byte)) {
 	m.mu.Unlock()
 }
 
+// RememberReflexive caches a freshly STUN-confirmed public endpoint for the
+// current UDP socket so a single transient STUN timeout does not wipe it out.
+func (m *magicSock) RememberReflexive(ap netip.AddrPort, now time.Time) {
+	if !ap.IsValid() || ap.Port() == 0 {
+		return
+	}
+	ap = netip.AddrPortFrom(ap.Addr().Unmap(), ap.Port())
+	m.mu.Lock()
+	m.lastReflexive = ap
+	m.lastReflexiveAt = now
+	m.stunFailStreak = 0
+	m.mu.Unlock()
+}
+
+// FallbackReflexive returns the last STUN-confirmed public endpoint for the
+// current UDP socket when a transient STUN lookup fails, up to
+// stunFallbackMaxFailures consecutive misses and stunFallbackMaxAge.
+func (m *magicSock) FallbackReflexive(now time.Time) (netip.AddrPort, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.stunFailStreak++
+	if !m.lastReflexive.IsValid() || m.stunFailStreak > stunFallbackMaxFailures {
+		return netip.AddrPort{}, false
+	}
+	if !m.lastReflexiveAt.IsZero() && now.Sub(m.lastReflexiveAt) > stunFallbackMaxAge {
+		return netip.AddrPort{}, false
+	}
+	return m.lastReflexive, true
+}
+
+// ClearReflexive drops the cached STUN reflexive endpoint (e.g. after a wake,
+// network change, or UDP socket rebind when the old NAT mapping is invalid).
+func (m *magicSock) ClearReflexive() {
+	m.mu.Lock()
+	m.lastReflexive = netip.AddrPort{}
+	m.lastReflexiveAt = time.Time{}
+	m.stunFailStreak = 0
+	m.mu.Unlock()
+}
+
+// Rebind opens a fresh ephemeral UDP socket and swaps it in atomically,
+// retiring the old socket once the new read loop is running. Used to break out
+// of stale router/proxy conntrack entries or per-port NAT/CGNAT blackholes.
+func (m *magicSock) Rebind() (oldPort, newPort uint16, err error) {
+	pc, err := hostnet.ListenConfig().ListenPacket(context.Background(), "udp", ":0")
+	if err != nil {
+		return 0, 0, fmt.Errorf("mesh: rebind direct-path socket: %w", err)
+	}
+	newConn, ok := pc.(*net.UDPConn)
+	if !ok {
+		_ = pc.Close()
+		return 0, 0, fmt.Errorf("mesh: direct-path socket type %T", pc)
+	}
+	la, ok := newConn.LocalAddr().(*net.UDPAddr)
+	if !ok {
+		_ = newConn.Close()
+		return 0, 0, fmt.Errorf("mesh: direct-path socket local addr type %T", newConn.LocalAddr())
+	}
+	newPort = uint16(la.Port)
+	bufs := tuneSocketBuffers(newConn, m.logger)
+
+	m.mu.Lock()
+	if m.closed {
+		m.mu.Unlock()
+		_ = newConn.Close()
+		return 0, 0, net.ErrClosed
+	}
+	m.connMu.Lock()
+	oldConn := m.conn
+	oldPort = m.port
+	m.conn = newConn
+	m.port = newPort
+	m.connMu.Unlock()
+	m.bufs = bufs
+	m.advertised = nil
+	m.lastReflexive = netip.AddrPort{}
+	m.lastReflexiveAt = time.Time{}
+	m.stunFailStreak = 0
+	m.mu.Unlock()
+
+	go m.readLoopConn(newConn)
+	if oldConn != nil {
+		_ = oldConn.Close()
+	}
+	return oldPort, newPort, nil
+}
+
 // WriteTo sends one datagram on the direct socket. WireGuard data is the payoff
 // of hole punching (no relay hop), but DISCO and STUN go through here too — the
 // counters have to match what the far side reads off its socket, and its read
 // loop cannot tell probes from data before counting them. Errors (a closed
 // socket, an unreachable network) are the bind's signal to fall back.
 func (m *magicSock) WriteTo(pkt []byte, to netip.AddrPort) error {
-	n, err := m.conn.WriteToUDPAddrPort(pkt, to)
+	conn := m.activeConn()
+	if conn == nil {
+		m.txErrors.Add(1)
+		return net.ErrClosed
+	}
+	n, err := conn.WriteToUDPAddrPort(pkt, to)
 	if err != nil {
 		m.txErrors.Add(1)
 		return err
@@ -290,13 +404,16 @@ func (m *magicSock) WriteTo(pkt []byte, to netip.AddrPort) error {
 
 // stats fills in this socket's half of DatapathStats.
 func (m *magicSock) stats(st *DatapathStats) {
+	m.mu.Lock()
+	bufs := m.bufs
+	m.mu.Unlock()
 	st.SockRxPackets = m.rxPackets.Load()
 	st.SockRxBytes = m.rxBytes.Load()
 	st.SockTxPackets = m.txPackets.Load()
 	st.SockTxBytes = m.txBytes.Load()
 	st.SockTxErrors = m.txErrors.Load()
-	st.SockRxBufBytes = m.bufs.Read
-	st.SockTxBufBytes = m.bufs.Write
+	st.SockRxBufBytes = bufs.Read
+	st.SockTxBufBytes = bufs.Write
 }
 
 // sendDisco seals a DISCO message to peerDisco and writes it to `to`.
@@ -380,13 +497,18 @@ func (m *magicSock) Reflexive(ctx context.Context, stunServer netip.AddrPort) (n
 
 // LocalPort is the UDP port the socket is bound to (the port advertised in every
 // candidate endpoint).
-func (m *magicSock) LocalPort() uint16 { return m.port }
+func (m *magicSock) LocalPort() uint16 {
+	m.connMu.RLock()
+	port := m.port
+	m.connMu.RUnlock()
+	return port
+}
 
 // Endpoints returns the node's candidate direct endpoints: each usable local
 // interface address paired with the socket's port. Best-effort — a discovery
 // error yields no endpoints, leaving the node reachable via the relay.
 func (m *magicSock) Endpoints() []netip.AddrPort {
-	eps, err := localEndpoints(m.port)
+	eps, err := localEndpoints(m.LocalPort())
 	if err != nil {
 		if m.logger != nil {
 			m.logger.Warn("mesh: enumerate local endpoints failed", "err", err)
@@ -399,10 +521,18 @@ func (m *magicSock) Endpoints() []netip.AddrPort {
 // Close releases the UDP socket. Idempotent.
 func (m *magicSock) Close() error {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	if m.closed {
+		m.mu.Unlock()
 		return nil
 	}
 	m.closed = true
-	return m.conn.Close()
+	m.connMu.Lock()
+	conn := m.conn
+	m.conn = nil
+	m.connMu.Unlock()
+	m.mu.Unlock()
+	if conn == nil {
+		return nil
+	}
+	return conn.Close()
 }

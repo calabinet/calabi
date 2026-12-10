@@ -12,6 +12,7 @@ import {
   DeleteOutlined,
   EditOutlined,
   ImportOutlined,
+  LoadingOutlined,
   PlusOutlined,
   ReloadOutlined,
   SafetyCertificateOutlined,
@@ -63,6 +64,7 @@ import { useServiceMode } from "../hooks/use-service-mode";
 import { useMemberQuota } from "../lib/memberQuota";
 import { effectiveState, type EffectiveState } from "../lib/tunnelState";
 import { isBarePortType, typeLabel } from "../lib/tunnelType";
+import { findCoveringCert, isOrgCustomDomain } from "../lib/certCoverage";
 import { matchesListSearch } from "../lib/listSearch";
 import { securityErrorText } from "../lib/securityError";
 import {
@@ -266,6 +268,29 @@ export default function Tunnels() {
     refetchInterval: 30_000,
     retry: false,
   });
+  const isStandalonePlan = me?.plan?.code === "standalone";
+  const { data: certList } = useQuery({
+    queryKey: ["certs"],
+    queryFn: api.certs,
+    refetchInterval: 30_000,
+    retry: false,
+    enabled: !isStandalonePlan,
+  });
+  const { data: domainList } = useQuery({
+    queryKey: ["domains"],
+    queryFn: api.domains,
+    refetchInterval: 60_000,
+    retry: false,
+    enabled: !isStandalonePlan,
+  });
+  const certs = certList?.items ?? [];
+  const verifiedDomains = useMemo(
+    () =>
+      (domainList?.items ?? [])
+        .filter((d) => d.status === "verified")
+        .map((d) => d.name),
+    [domainList],
+  );
   const edgeById = useMemo(() => {
     const m = new Map<number, EdgeListItem>();
     (edgeList?.items ?? []).forEach((e) => m.set(e.edge_node_id, e));
@@ -565,7 +590,40 @@ export default function Tunnels() {
               const display = u
                 ? u.display
                 : `https://${truncateDomain(r.domain)}`;
-              return <CopyableAddr full={full} display={display} />;
+              let certTag: ReactNode = null;
+              if (
+                !isStandalonePlan &&
+                isOrgCustomDomain(r.domain, verifiedDomains) &&
+                !findCoveringCert(certs, r.domain)
+              ) {
+                const createdMs = r.created_at ? Date.parse(r.created_at) : NaN;
+                const recentlyCreated = !Number.isNaN(createdMs) && Date.now() - createdMs < 90_000;
+                const isInherited = !verifiedDomains.some(
+                  (d) => d.trim().toLowerCase() === r.domain!.trim().toLowerCase(),
+                );
+                certTag =
+                  recentlyCreated && isInherited ? (
+                    <Tooltip title={t("tunnels.cert.issuingTooltip")}>
+                      <Tag color="processing" icon={<LoadingOutlined />} style={{ marginInlineEnd: 0 }}>
+                        {t("tunnels.cert.issuingShort")}
+                      </Tag>
+                    </Tooltip>
+                  ) : (
+                    <Tooltip title={t("tunnels.cert.missingTooltip")}>
+                      <Tag color="orange" style={{ marginInlineEnd: 0 }}>
+                        {t("tunnels.cert.missingShort")}
+                      </Tag>
+                    </Tooltip>
+                  );
+              }
+              return certTag ? (
+                <Space size={6} wrap>
+                  <CopyableAddr full={full} display={display} />
+                  {certTag}
+                </Space>
+              ) : (
+                <CopyableAddr full={full} display={display} />
+              );
             }
             return <CopyableAddr full={r.domain} display={truncateDomain(r.domain)} />;
           }

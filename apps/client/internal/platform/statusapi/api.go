@@ -279,6 +279,12 @@ func (s *Server) Register(mux *http.ServeMux) {
 	// dropdown (only verified ones are usable), tagged with cert status.
 	mux.HandleFunc("GET /v1/domains", s.proxyGET("/v1/domains"))
 
+	// Organization TLS certificates — lets the local SPA show HTTPS cert
+	// readiness on custom-domain tunnels and track/retry self-service issuance.
+	mux.HandleFunc("GET /v1/certs", s.proxyGET("/v1/certs"))
+	mux.HandleFunc("GET /v1/certs/tasks/{task_id}", s.proxyGETPath("/v1/certs/tasks/", "task_id"))
+	mux.HandleFunc("POST /v1/certs/issue", s.requireLocalToken(s.handleIssueCert))
+
 	// The org's tunnel-security baseline and its named IP policies. Read by the
 	// create flow's 访问策略 step, which has to know whether this org refuses a
 	// tunnel with no protection BEFORE the user fills in a form — the rule is
@@ -1209,6 +1215,11 @@ func (s *Server) handleDeleteTunnel(w http.ResponseWriter, r *http.Request) {
 // ("client_id is required"). The daemon authoritatively knows its own device
 // (creds.DeviceID, written after clientreg.Ensure/EnsureAgent), so we inject it
 // here — covering both interactive and agent installs.
+func (s *Server) handleIssueCert(w http.ResponseWriter, r *http.Request) {
+	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	s.proxy(w, r, http.MethodPost, "/v1/certs/issue", body)
+}
+
 func (s *Server) handleCreateTunnel(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	body = s.injectOwnDeviceID(body)

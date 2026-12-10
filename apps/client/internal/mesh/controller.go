@@ -305,6 +305,7 @@ func (c *Controller) Run(ctx context.Context) error {
 			prober = newDiscoProber(ms, c.Logger)
 			// Adaptive discovery needs the real, authenticated inner-packet hook.
 			// Legacy mode is a session-level rollback, including WG keepalives.
+			var rebindCh chan struct{}
 			if wg, ok := c.Datapath.(*WGDatapath); ok && c.timing().DiscoProbe > 0 && os.Getenv("CALABI_MESH_LEGACY_PROBING") != "1" {
 				rate := c.timing().ProbeRate
 				if rate <= 0 {
@@ -319,8 +320,18 @@ func (c *Controller) Run(ctx context.Context) error {
 					}
 					return subnets
 				}
+				rebindCh = make(chan struct{}, 1)
+				prober.scheduler.setSocketStuckHandler(func() {
+					select {
+					case rebindCh <- struct{}{}:
+					default:
+					}
+				})
 			}
 			go prober.run(ctx, c.timing().DiscoProbe, c.peers)
+			if rebindCh != nil {
+				go c.socketRebindLoop(ctx, reg.NodeID, ms, prober, rebindCh)
+			}
 			// Hand the socket + prober to the datapath, so WireGuard traffic can
 			// take a validated direct path instead of the relay. A
 			// datapath that doesn't support it (the dry-run logger, test fakes) just
@@ -900,10 +911,18 @@ func (c *Controller) reportEndpoints(ctx context.Context, nodeID int64, ms *magi
 	}
 	eps := ms.Endpoints()
 	if sa := c.getStunServer(); sa.IsValid() {
+		now := time.Now()
 		if refl, err := ms.Reflexive(ctx, sa); err == nil && refl.IsValid() {
+			ms.RememberReflexive(refl, now)
 			eps = appendUniqueAddrPort(eps, refl)
 		} else if err != nil && ctx.Err() == nil {
-			c.Logger.Debug("mesh: reflexive-address probe failed", "stun", sa.String(), "err", err)
+			if fb, ok := ms.FallbackReflexive(now); ok {
+				eps = appendUniqueAddrPort(eps, fb)
+				c.Logger.Debug("mesh: reflexive-address probe failed; keeping cached reflexive endpoint",
+					"stun", sa.String(), "cached", fb.String(), "err", err)
+			} else {
+				c.Logger.Debug("mesh: reflexive-address probe failed", "stun", sa.String(), "err", err)
+			}
 		}
 	}
 	if len(eps) == 0 {
@@ -1051,10 +1070,41 @@ func (c *Controller) onWake(ctx context.Context, nodeID int64, ms *magicSock, pr
 	if ms == nil || ctx.Err() != nil {
 		return
 	}
+	ms.ClearReflexive()
 	// This node's reflexive address almost certainly changed, and until the
 	// coordinator has the new one no peer can open a direct path back to it.
 	c.reportEndpoints(ctx, nodeID, ms)
 	c.homeProbe(ctx, nodeID, ms)
+}
+
+// socketRebindLoop rotates magicSock's ephemeral UDP port when the scheduler
+// observes repeated CallMeMaybe rounds with zero direct paths across the whole
+// device. A fresh local port forces routers, transparent proxies, and CGNATs to
+// allocate a new conntrack/NAT entry instead of keeping a wedged mapping alive.
+func (c *Controller) socketRebindLoop(ctx context.Context, nodeID int64, ms *magicSock, prober *discoProber, ch <-chan struct{}) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ch:
+			if ctx.Err() != nil {
+				return
+			}
+			oldPort, newPort, err := ms.Rebind()
+			if err != nil {
+				if ctx.Err() == nil {
+					c.Logger.Warn("mesh: rotate direct-path UDP port failed", "err", err)
+				}
+				continue
+			}
+			c.Logger.Info("mesh: rotated direct-path UDP port after repeated relay-only hole-punch timeouts",
+				"old_port", oldPort, "new_port", newPort)
+			c.reportEndpoints(ctx, nodeID, ms)
+			if prober != nil && prober.scheduler != nil {
+				prober.scheduler.reset()
+			}
+		}
+	}
 }
 
 // endpointReportLoop re-reports endpoints on a fixed interval until ctx ends, so

@@ -238,6 +238,12 @@ export const api = {
   // dropdown so users pick a ready domain instead of typing an unverified one.
   domains: async (): Promise<DomainList> =>
     jsonOrThrow<DomainList>(await fetchResponse("/v1/domains")),
+  certs: async (): Promise<{ items?: import("../lib/certCoverage").CertSummary[] }> =>
+    jsonOrThrow(await fetchResponse("/v1/certs")),
+  certTask: async (taskId: string): Promise<import("../lib/certCoverage").CertIssueTask> =>
+    jsonOrThrow(await fetchResponse("/v1/certs/tasks/" + encodeURIComponent(taskId))),
+  issueCert: async (domain: string): Promise<{ task_id: string; status?: string }> =>
+    jsonOrThrow(await writeRequest("POST", "/v1/certs/issue", { domain })),
   logsTail: async (n: number): Promise<{ lines: string[]; count: number }> =>
     jsonOrThrow(await fetchResponse("/logs?tail=" + n)),
 

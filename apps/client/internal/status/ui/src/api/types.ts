@@ -188,6 +188,11 @@ export interface RemoteTunnel {
   // True when the current identity created this tunnel. Drives the takeover
   // affordance — takeover is creator-only (you can't grab a teammate's tunnel).
   created_by_me?: boolean;
+  // Immediate HTTPS certificate readiness returned on POST /v1/tunnels for
+  // http/https endpoints so the create result step can track auto-issuance.
+  cert_status?: "ready" | "issuing" | "missing" | "failed";
+  cert_task_id?: string;
+  cert_error?: string;
 }
 
 export interface TunnelList {

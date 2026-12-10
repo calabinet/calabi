@@ -51,7 +51,9 @@ import {
   Tag,
   Tooltip,
   Typography,
+  message,
 } from "antd";
+import { LoadingOutlined } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -566,9 +568,74 @@ export default function TunnelNew() {
       qc.invalidateQueries({ queryKey: ["tunnels"] });
       qc.invalidateQueries({ queryKey: ["snapshot"] });
       setCreated(row);
+      if (me?.plan?.code !== "standalone" && (row.type === "http" || row.type === "https")) {
+        setCertState({
+          status: row.cert_status || (row.domain ? "" : "ready"),
+          taskId: row.cert_task_id || "",
+          error: row.cert_error || "",
+        });
+      } else {
+        setCertState({ status: "", taskId: "", error: "" });
+      }
       setStep(2);
     },
   });
+
+  const [certState, setCertState] = useState<{
+    status: "" | "ready" | "issuing" | "missing" | "failed";
+    taskId: string;
+    error: string;
+  }>({ status: "", taskId: "", error: "" });
+  const [certRetrying, setCertRetrying] = useState(false);
+
+  useEffect(() => {
+    if (step !== 2 || certState.status !== "issuing" || !certState.taskId) return;
+    let cancelled = false;
+    let ticks = 0;
+    const maxTicks = 48;
+    const timer = window.setInterval(async () => {
+      ticks += 1;
+      try {
+        const task = await api.certTask(certState.taskId);
+        if (cancelled) return;
+        if (task.status === "ready") {
+          setCertState({ status: "ready", taskId: certState.taskId, error: "" });
+          qc.invalidateQueries({ queryKey: ["certs"] });
+          window.clearInterval(timer);
+        } else if (task.status === "failed") {
+          setCertState({
+            status: "failed",
+            taskId: certState.taskId,
+            error: task.last_error || "",
+          });
+          window.clearInterval(timer);
+        } else if (ticks >= maxTicks) {
+          window.clearInterval(timer);
+        }
+      } catch {
+        if (ticks >= maxTicks) window.clearInterval(timer);
+      }
+    }, 2500);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [step, certState.status, certState.taskId, qc]);
+
+  const retryCertIssue = async () => {
+    if (!created?.domain) return;
+    setCertRetrying(true);
+    try {
+      const resp = await api.issueCert(created.domain);
+      setCertState({ status: "issuing", taskId: resp.task_id || "", error: "" });
+    } catch (e: unknown) {
+      message.error(
+        (e instanceof ApiError ? e.message : "") || t("wizard.certRetryFailed"),
+      );
+    } finally {
+      setCertRetrying(false);
+    }
+  };
 
   const submit = async () => {
     let v: CreateTunnelBody;
@@ -912,7 +979,12 @@ export default function TunnelNew() {
                   : t("wizard.donePendingSub")
             }
           />
-          <Descriptions bordered column={1} size="small">
+          <Descriptions
+            bordered
+            column={1}
+            size="small"
+            labelStyle={{ width: 140, whiteSpace: "nowrap" }}
+          >
             <Descriptions.Item label={t("wizard.nameLabel")}>
               {created?.name || "—"}
             </Descriptions.Item>
@@ -933,6 +1005,60 @@ export default function TunnelNew() {
                 </Tag>
               )}
             </Descriptions.Item>
+            {me?.plan?.code !== "standalone" &&
+              (created?.type === "http" || created?.type === "https") &&
+              certState.status && (
+                <Descriptions.Item label={t("tunnels.cert.label")}>
+                  <Space size={8} wrap>
+                    {certState.status === "ready" && (
+                      <Tag color="green" style={{ marginInlineEnd: 0 }}>
+                        {t("tunnels.cert.ready")}
+                      </Tag>
+                    )}
+                    {certState.status === "issuing" && (
+                      <Tag color="processing" icon={<LoadingOutlined />} style={{ marginInlineEnd: 0 }}>
+                        {t("tunnels.cert.issuing")}
+                      </Tag>
+                    )}
+                    {certState.status === "missing" && (
+                      <>
+                        <Tag color="orange" style={{ marginInlineEnd: 0 }}>
+                          {t("tunnels.cert.missing")}
+                        </Tag>
+                        {created?.domain && (
+                          <Button
+                            type="link"
+                            size="small"
+                            loading={certRetrying}
+                            style={{ padding: 0, height: "auto" }}
+                            onClick={() => void retryCertIssue()}
+                          >
+                            {t("tunnels.cert.issueNow")}
+                          </Button>
+                        )}
+                      </>
+                    )}
+                    {certState.status === "failed" && (
+                      <>
+                        <Tag color="red" style={{ marginInlineEnd: 0 }}>
+                          {t("tunnels.cert.failed")}
+                        </Tag>
+                        {created?.domain && (
+                          <Button
+                            type="link"
+                            size="small"
+                            loading={certRetrying}
+                            style={{ padding: 0, height: "auto" }}
+                            onClick={() => void retryCertIssue()}
+                          >
+                            {t("tunnels.cert.retry")}
+                          </Button>
+                        )}
+                      </>
+                    )}
+                  </Space>
+                </Descriptions.Item>
+              )}
             <Descriptions.Item label={t("wizard.doneProtection")}>
               <Space size={6} wrap>
                 {protMode === "policy" && protPolicy && <Tag color="green">{protPolicy}</Tag>}
@@ -951,6 +1077,51 @@ export default function TunnelNew() {
             </Descriptions.Item>
           </Descriptions>
 
+          {me?.plan?.code !== "standalone" &&
+            (created?.type === "http" || created?.type === "https") &&
+            certState.status === "issuing" && (
+              <Alert
+                type="info"
+                showIcon
+                style={{ marginTop: 16 }}
+                message={t("tunnels.cert.issuingHint")}
+              />
+            )}
+          {me?.plan?.code !== "standalone" &&
+            (created?.type === "http" || created?.type === "https") &&
+            certState.status === "failed" && (
+              <Alert
+                type="warning"
+                showIcon
+                style={{ marginTop: 16 }}
+                message={t("tunnels.cert.failedHint")}
+                description={certState.error || undefined}
+                action={
+                  created?.domain ? (
+                    <Button size="small" loading={certRetrying} onClick={() => void retryCertIssue()}>
+                      {t("tunnels.cert.retry")}
+                    </Button>
+                  ) : undefined
+                }
+              />
+            )}
+          {me?.plan?.code !== "standalone" &&
+            (created?.type === "http" || created?.type === "https") &&
+            certState.status === "missing" && (
+              <Alert
+                type="warning"
+                showIcon
+                style={{ marginTop: 16 }}
+                message={t("tunnels.cert.missingHint")}
+                action={
+                  created?.domain ? (
+                    <Button size="small" loading={certRetrying} onClick={() => void retryCertIssue()}>
+                      {t("tunnels.cert.issueNow")}
+                    </Button>
+                  ) : undefined
+                }
+              />
+            )}
           {!claimed && pollState === "watching" && (
             <Alert
               type="info"
@@ -1467,6 +1638,7 @@ export default function TunnelNew() {
                 // and those are the same for the next tunnel.
                 form.resetFields();
                 setCreated(null);
+                setCertState({ status: "", taskId: "", error: "" });
                 setPollState("idle");
                 setProtMode("none");
                 setProtPolicy("");

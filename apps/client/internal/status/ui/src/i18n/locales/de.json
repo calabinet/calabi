@@ -663,7 +663,23 @@
     "errorReasonTip": "Der Knoten hat einen Fehler gemeldet: {{reason}}",
     "memberCappedTooltip": "Ihr Endpunkt-Kontingent ist aufgebraucht ({{count}}/{{max}}). Löschen Sie einen, oder lassen Sie es von einer Organisationsadministratorin erhöhen.",
     "memberCappedTitle": "Ihr Endpunkt-Kontingent ist aufgebraucht",
-    "memberCappedDesc": "Eine Administratorin hat Ihr Limit auf {{max}} gesetzt; Sie nutzen {{count}}. Löschen Sie einen oder lassen Sie das Limit erhöhen — dieses Kontingent gilt Ihnen persönlich, ein Tarif-Upgrade ändert daran nichts."
+    "memberCappedDesc": "Eine Administratorin hat Ihr Limit auf {{max}} gesetzt; Sie nutzen {{count}}. Löschen Sie einen oder lassen Sie das Limit erhöhen — dieses Kontingent gilt Ihnen persönlich, ein Tarif-Upgrade ändert daran nichts.",
+    "cert": {
+      "label": "HTTPS-Zertifikat",
+      "ready": "Bereit",
+      "issuing": "Wird ausgestellt (meist 10–30 s)",
+      "issuingShort": "Zertifikat wird ausgestellt",
+      "issuingTooltip": "Das HTTPS-Zertifikat wird automatisch ausgestellt. HTTPS funktioniert, sobald es bereit ist.",
+      "issuingHint": "Das HTTPS-Zertifikat wird automatisch ausgestellt (meist 10–30 s). Ein Aufruf per https:// davor führt zu einem TLS-Fehler.",
+      "missing": "Kein Zertifikat",
+      "missingShort": "Kein Zertifikat",
+      "missingTooltip": "Für diese benutzerdefinierte Domain existiert noch kein Zertifikat. Bis dahin funktioniert nur HTTP.",
+      "missingHint": "Für diese Domain ist noch kein HTTPS-Zertifikat vorhanden. Stellen Sie eines aus oder laden Sie es in der Webkonsole hoch.",
+      "failed": "Ausstellung fehlgeschlagen",
+      "failedHint": "Automatische HTTPS-Zertifikatsausstellung fehlgeschlagen (HTTP funktioniert weiterhin). Prüfen Sie den DNS-Eintrag und versuchen Sie es erneut.",
+      "retry": "Erneut versuchen",
+      "issueNow": "Zertifikat ausstellen"
+    }
   },
   "wizard": {
     "typeLabel": "Typ",
@@ -779,7 +795,8 @@
     "tlsNeedsHttpsPort": "TLS (Knoten hat keinen HTTPS-Port)",
     "tlsPrefixRequired": "Ein TLS-Endpunkt braucht einen Namen: dein Zertifikat muss dazu passen",
     "typeHelpHttps": "Der Edge entschlüsselt mit einem von der Plattform ausgestellten Zertifikat und leitet dann an deinen Dienst weiter – daher sind OAuth-Anmeldung, Basic-Authentifizierung und Header-Umschreibungen möglich. Wenn du dein eigenes Zertifikat behalten willst und der Edge nicht entschlüsseln soll, wähle TLS.",
-    "typeHelpTls": "Dein Dienst verwendet sein eigenes Zertifikat. Der Edge leitet nur anhand des Domainnamens weiter und entschlüsselt nie, sieht also keine Inhalte. Zugriffskontrolle gibt es nur über IP-Regeln und Ratenbegrenzung."
+    "typeHelpTls": "Dein Dienst verwendet sein eigenes Zertifikat. Der Edge leitet nur anhand des Domainnamens weiter und entschlüsselt nie, sieht also keine Inhalte. Zugriffskontrolle gibt es nur über IP-Regeln und Ratenbegrenzung.",
+    "certRetryFailed": "Erneutes Ausstellen des Zertifikats fehlgeschlagen"
   },
   "inspector": {
     "title": "Anfrage-Inspektor · {{name}}",

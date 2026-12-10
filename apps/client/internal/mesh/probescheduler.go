@@ -19,6 +19,12 @@ const (
 	callMeMaybeInitialDelay       = time.Second
 	callMeMaybeRecvCooldown       = 10 * time.Second
 	pingBoostCooldown             = 10 * time.Second
+	// rebindAfterSyncAttempts is how many consecutive CallMeMaybe rounds an
+	// active relayed peer must exhaust without establishing ANY direct path on
+	// this device before we rotate magicSock's local UDP port.
+	rebindAfterSyncAttempts = 4
+	rebindCooldownDesktop   = 5 * time.Minute
+	rebindCooldownMobile    = 10 * time.Minute
 )
 
 // probeScheduler owns periodic discovery. Only authenticated, decrypted inner
@@ -58,7 +64,11 @@ type probeScheduler struct {
 	syncSent        atomic.Uint64
 	syncRecv        atomic.Uint64
 	syncLimited     atomic.Uint64
+	rebinds         atomic.Uint64
 	paused          atomic.Bool
+	rebindCooldown  time.Duration
+	lastRebind      time.Time
+	onSocketStuck   func()
 	replyCursor     int
 	replyPending    int
 	replyTokens     float64
@@ -111,11 +121,13 @@ func newProbeScheduler(p *discoProber, rate int) *probeScheduler {
 	syncRate := 10.0
 	syncBurst := 5.0
 	syncMax := time.Minute
+	rebindCooldown := rebindCooldownDesktop
 	if rate <= 20 {
 		burst = 5
 		syncRate = 5.0
 		syncBurst = 3.0
 		syncMax = 2 * time.Minute
+		rebindCooldown = rebindCooldownMobile
 	}
 	s := &probeScheduler{
 		p:               p,
@@ -127,6 +139,7 @@ func newProbeScheduler(p *discoProber, rate int) *probeScheduler {
 		syncBurst:       syncBurst,
 		syncTokens:      syncBurst,
 		syncMaxInterval: syncMax,
+		rebindCooldown:  rebindCooldown,
 		wake:            make(chan struct{}, 1),
 	}
 	s.send = p.sendProbe
@@ -148,6 +161,12 @@ func (s *probeScheduler) setSyncSender(fn func(meshproto.DiscoKey, []netip.AddrP
 	if fn != nil {
 		s.signal()
 	}
+}
+
+func (s *probeScheduler) setSocketStuckHandler(fn func()) {
+	s.mu.Lock()
+	s.onSocketStuck = fn
+	s.mu.Unlock()
 }
 
 func (s *probeScheduler) signal() {
@@ -637,13 +656,30 @@ func (s *probeScheduler) handleCallMeMaybeAt(key meshproto.DiscoKey, eps []netip
 	s.signal()
 }
 
+// hasValidDirectPathLocked reports whether ANY peer currently holds a fresh
+// direct path. Rotating magicSock's local UDP port is only allowed when zero
+// peers are direct, so a single unreachable peer never disrupts live direct
+// streams to other peers. Caller holds s.mu.
+func (s *probeScheduler) hasValidDirectPathLocked(now time.Time) bool {
+	s.p.mu.Lock()
+	defer s.p.mu.Unlock()
+	for _, pathState := range s.p.paths {
+		if now.Sub(pathState.confirmed) <= pathTTL {
+			return true
+		}
+	}
+	return false
+}
+
 // maybeSendSync sends bounded relay-borne CallMeMaybe triggers for active
 // peers that are still on the relay, so both ends open NAT3 pinholes in the
 // same round-trip instead of drifting asynchronously across 5-minute backoffs.
+// Returns a non-nil callback to invoke after releasing s.mu when repeated sync
+// attempts indicate the local UDP port/NAT mapping itself may be wedged.
 // Caller holds s.mu.
-func (s *probeScheduler) maybeSendSync(now time.Time) {
+func (s *probeScheduler) maybeSendSync(now time.Time) func() {
 	if s.sendSync == nil {
-		return
+		return nil
 	}
 	if s.syncRefill.IsZero() {
 		s.syncRefill = now
@@ -652,6 +688,7 @@ func (s *probeScheduler) maybeSendSync(now time.Time) {
 	s.syncTokens = min(s.syncBurst, s.syncTokens+elapsed*s.syncRate)
 	s.syncRefill = now
 
+	stuckPeer := false
 	for n := 0; n < len(s.order); n++ {
 		if s.syncCursor >= len(s.order) {
 			s.syncCursor = 0
@@ -671,6 +708,9 @@ func (s *probeScheduler) maybeSendSync(now time.Time) {
 			sp.syncNext = time.Time{}
 			sp.syncAttempt = 0
 			continue
+		}
+		if sp.syncAttempt >= rebindAfterSyncAttempts {
+			stuckPeer = true
 		}
 		if sp.syncSince.IsZero() {
 			sp.syncSince = now
@@ -710,7 +750,18 @@ func (s *probeScheduler) maybeSendSync(now time.Time) {
 		jitter := time.Duration(slot) * delay / 100
 		sp.syncNext = now.Add(delay + jitter)
 		sp.syncAttempt++
+		if sp.syncAttempt >= rebindAfterSyncAttempts {
+			stuckPeer = true
+		}
 	}
+	if stuckPeer && s.onSocketStuck != nil && !s.hasValidDirectPathLocked(now) {
+		if s.lastRebind.IsZero() || now.Sub(s.lastRebind) >= s.rebindCooldown {
+			s.lastRebind = now
+			s.rebinds.Add(1)
+			return s.onSocketStuck
+		}
+	}
+	return nil
 }
 
 // step is shared by the real clock loop and deterministic capacity tests.
@@ -719,12 +770,12 @@ func (s *probeScheduler) maybeSendSync(now time.Time) {
 func (s *probeScheduler) step(now time.Time) {
 	s.runs.Add(1)
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.paused.Load() {
+		s.mu.Unlock()
 		return
 	}
 	s.drainPongs(now)
-	s.maybeSendSync(now)
+	onStuck := s.maybeSendSync(now)
 	if s.refill.IsZero() {
 		s.refill = now
 	}
@@ -893,6 +944,10 @@ func (s *probeScheduler) step(now time.Time) {
 	// Reap once per scheduler turn, rather than once per emitted ping.
 	s.p.reapPending(now)
 	s.p.reapLearned(now)
+	s.mu.Unlock()
+	if onStuck != nil {
+		onStuck()
+	}
 }
 
 func (s *probeScheduler) recordMaxWait(n uint64) {

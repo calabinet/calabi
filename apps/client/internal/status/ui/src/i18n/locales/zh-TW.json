@@ -663,7 +663,23 @@
     "errorReasonTip": "節點回報了錯誤：{{reason}}",
     "memberCappedTooltip": "你的端點配額已用完（{{count}}/{{max}}）。刪掉一個，或請組織管理員調高你的配額。",
     "memberCappedTitle": "你的端點配額已用完",
-    "memberCappedDesc": "管理員給你設定的上限是 {{max}} 條，目前已用 {{count}} 條。刪掉一條，或請管理員調高——這是針對你個人的配額，升級方案不會改變它。"
+    "memberCappedDesc": "管理員給你設定的上限是 {{max}} 條，目前已用 {{count}} 條。刪掉一條，或請管理員調高——這是針對你個人的配額，升級方案不會改變它。",
+    "cert": {
+      "label": "HTTPS 憑證",
+      "ready": "已就緒",
+      "issuing": "簽發中（通常 10–30 秒）",
+      "issuingShort": "憑證簽發中",
+      "issuingTooltip": "HTTPS 憑證正在自動簽發，就緒前 HTTPS 暫無法開啟，請稍候片刻。",
+      "issuingHint": "HTTPS 憑證正在自動簽發（通常 10–30 秒）。就緒前透過 https:// 存取會顯示憑證錯誤，請等待狀態變為「已就緒」。",
+      "missing": "未設定憑證",
+      "missingShort": "未配憑證",
+      "missingTooltip": "此自訂網域尚未簽發或上傳憑證，目前僅 HTTP 可用，HTTPS 暫無法存取。",
+      "missingHint": "此網域尚未設定 HTTPS 憑證，可點選按鈕簽發憑證，或在控制台「網域管理」上傳後再透過 https:// 存取。",
+      "failed": "簽發失敗",
+      "failedHint": "HTTPS 憑證自動簽發未成功（HTTP 仍可存取）。請確認此網域已解析至對應邊緣節點後再重試。",
+      "retry": "重試簽發",
+      "issueNow": "簽發憑證"
+    }
   },
   "wizard": {
     "typeLabel": "類型",
@@ -779,7 +795,8 @@
     "tlsNeedsHttpsPort": "TLS（節點沒開 HTTPS 連接埠）",
     "tlsPrefixRequired": "TLS 端點要填一個名稱：你的憑證要和它對得上",
     "typeHelpHttps": "邊緣節點用平台簽發的憑證解密，再轉給你的服務，所以能加 OAuth 登入認證、Basic 驗證、請求標頭改寫。要用自己的憑證、不讓邊緣節點解密，選 TLS。",
-    "typeHelpTls": "用你自己服務上的憑證。邊緣節點只依網域轉發、不解密，看不到內容；存取控制只有 IP 規則和速率限制。"
+    "typeHelpTls": "用你自己服務上的憑證。邊緣節點只依網域轉發、不解密，看不到內容；存取控制只有 IP 規則和速率限制。",
+    "certRetryFailed": "重新發起憑證簽發失敗"
   },
   "inspector": {
     "title": "請求檢查器 · {{name}}",

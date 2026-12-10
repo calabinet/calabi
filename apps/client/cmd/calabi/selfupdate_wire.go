@@ -71,9 +71,11 @@ func newProductUpdateAgent(logger *slog.Logger, version, bffConsoleURL string, b
 	if daemonSocketPath() != "" {
 		return nil
 	}
+	product := "core"
 	manifest := envOr("CALABI_UPDATE_MANIFEST", defaultUpdateManifest)
 	stateDir := "updates-core"
 	if desktop {
+		product = "desktop"
 		manifest = envOr("CALABI_DESKTOP_UPDATE_MANIFEST", desktopUpdateManifest)
 		stateDir = "updates" // retain the old desktop rollback floor and policy
 	}
@@ -111,7 +113,7 @@ func newProductUpdateAgent(logger *slog.Logger, version, bffConsoleURL string, b
 			return !selfupdate.DesktopManaged() && selfupdate.CoreManaged()
 		},
 		Container: container,
-		Logf:      func(f string, a ...any) { logger.Info(fmt.Sprintf(f, a...)) },
+		Logf:      func(f string, a ...any) { logger.Info(fmt.Sprintf(f, a...), "product", product) },
 		// results go to the platform this daemon is logged into.
 		Report: newUpdateReporter(bffConsoleURL),
 		// the org's requirement, merged with this machine's own setting.
@@ -128,6 +130,7 @@ func newProductUpdateAgent(logger *slog.Logger, version, bffConsoleURL string, b
 	}
 	p := agent.Policy()
 	logger.Info("selfupdate enabled",
+		"product", product,
 		"manifest", manifest, "interval", updateCheckInterval.String(),
 		"can_install", privileged, "container", container, "mode", p.Mode,
 		"window", fmt.Sprintf("%02d:00-%02d:00 %s", p.WindowStartHour, p.WindowEndHour, time.Now().Format("MST")),

@@ -663,7 +663,23 @@
     "errorReasonTip": "The node reported an error: {{reason}}",
     "memberCappedTooltip": "You have used your endpoint allowance ({{count}}/{{max}}). Delete one, or ask an organization administrator to raise it.",
     "memberCappedTitle": "You have used your endpoint allowance",
-    "memberCappedDesc": "An administrator set your limit at {{max}}; you are using {{count}}. Delete one, or ask them to raise it — this allowance is yours personally, so upgrading the plan will not move it."
+    "memberCappedDesc": "An administrator set your limit at {{max}}; you are using {{count}}. Delete one, or ask them to raise it — this allowance is yours personally, so upgrading the plan will not move it.",
+    "cert": {
+      "label": "HTTPS Certificate",
+      "ready": "Ready",
+      "issuing": "Issuing (usually 10–30s)",
+      "issuingShort": "Cert issuing",
+      "issuingTooltip": "HTTPS certificate is being issued automatically. HTTPS will work once ready.",
+      "issuingHint": "HTTPS certificate is being issued automatically (usually 10–30s). Visiting https:// before it is ready will show a TLS error.",
+      "missing": "No certificate",
+      "missingShort": "No cert",
+      "missingTooltip": "This custom domain has no certificate yet. Only HTTP works until a certificate is issued or uploaded.",
+      "missingHint": "This domain has no HTTPS certificate yet. Click Issue certificate or upload one in the web console before visiting via https://.",
+      "failed": "Issuance failed",
+      "failedHint": "Automatic HTTPS certificate issuance failed (HTTP still works). Verify DNS points to the edge node and retry.",
+      "retry": "Retry issuance",
+      "issueNow": "Issue certificate"
+    }
   },
   "wizard": {
     "typeLabel": "Type",
@@ -779,7 +795,8 @@
     "tlsNeedsHttpsPort": "TLS (the node has no HTTPS port)",
     "tlsPrefixRequired": "A TLS endpoint needs a name: your certificate has to match it",
     "typeHelpHttps": "The edge decrypts with a platform-issued certificate, then forwards to your service, so you can add OAuth sign-in, Basic auth and header rewrites. To keep your own certificate and have the edge not decrypt, choose TLS.",
-    "typeHelpTls": "Your service uses its own certificate. The edge routes by domain name only and never decrypts, so it cannot see the content. Access control is IP rules and rate limits only."
+    "typeHelpTls": "Your service uses its own certificate. The edge routes by domain name only and never decrypts, so it cannot see the content. Access control is IP rules and rate limits only.",
+    "certRetryFailed": "Failed to retry certificate issuance"
   },
   "inspector": {
     "title": "Request inspector · {{name}}",

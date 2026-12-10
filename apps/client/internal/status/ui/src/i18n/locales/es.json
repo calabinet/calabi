@@ -663,7 +663,23 @@
     "errorReasonTip": "El nodo informó de un error: {{reason}}",
     "memberCappedTooltip": "Has agotado tu cuota de endpoints ({{count}}/{{max}}). Elimina uno o pide a una administradora de la organización que la amplíe.",
     "memberCappedTitle": "Has agotado tu cuota de endpoints",
-    "memberCappedDesc": "Una administradora fijó tu límite en {{max}} y estás usando {{count}}. Elimina uno o pide que la amplíen: esta cuota es tuya personalmente, así que mejorar el plan no la cambiará."
+    "memberCappedDesc": "Una administradora fijó tu límite en {{max}} y estás usando {{count}}. Elimina uno o pide que la amplíen: esta cuota es tuya personalmente, así que mejorar el plan no la cambiará.",
+    "cert": {
+      "label": "Certificado HTTPS",
+      "ready": "Listo",
+      "issuing": "Emitiendo (normalmente 10–30 s)",
+      "issuingShort": "Emitiendo cert.",
+      "issuingTooltip": "El certificado HTTPS se está emitiendo automáticamente. HTTPS funcionará cuando esté listo.",
+      "issuingHint": "El certificado HTTPS se está emitiendo automáticamente (10–30 s). Acceder por https:// antes mostrará un error TLS.",
+      "missing": "Sin certificado",
+      "missingShort": "Sin cert.",
+      "missingTooltip": "Este dominio personalizado aún no tiene certificado. Solo funciona HTTP hasta emitir o subir uno.",
+      "missingHint": "Este dominio aún no tiene certificado HTTPS. Emítelo aquí o súbelo en la consola web antes de abrir https://.",
+      "failed": "Error de emisión",
+      "failedHint": "Falló la emisión automática del certificado HTTPS (HTTP sigue funcionando). Verifica que el DNS apunte al nodo edge y reintenta.",
+      "retry": "Reintentar",
+      "issueNow": "Emitir certificado"
+    }
   },
   "wizard": {
     "typeLabel": "Tipo",
@@ -779,7 +795,8 @@
     "tlsNeedsHttpsPort": "TLS (el nodo no tiene puerto HTTPS)",
     "tlsPrefixRequired": "Un endpoint TLS necesita un nombre: tu certificado tiene que coincidir con él",
     "typeHelpHttps": "El edge descifra con un certificado emitido por la plataforma y luego reenvía a tu servicio, por eso puedes añadir inicio de sesión OAuth, autenticación básica y reescritura de encabezados. Para usar tu propio certificado sin que el edge descifre, elige TLS.",
-    "typeHelpTls": "Tu servicio usa su propio certificado. El edge enruta solo por nombre de dominio y nunca descifra, así que no puede ver el contenido. El control de acceso se limita a reglas IP y límites de velocidad."
+    "typeHelpTls": "Tu servicio usa su propio certificado. El edge enruta solo por nombre de dominio y nunca descifra, así que no puede ver el contenido. El control de acceso se limita a reglas IP y límites de velocidad.",
+    "certRetryFailed": "No se pudo reintentar la emisión del certificado"
   },
   "inspector": {
     "title": "Inspector de solicitudes · {{name}}",

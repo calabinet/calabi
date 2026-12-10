@@ -10,6 +10,18 @@ build manifest that ties them to a source commit are on the
 This file starts at 1.8.0. Earlier releases have their artifacts and
 verification instructions on the releases page, but no written changelog.
 
+## 2.14.0 — 2026-12-10
+
+### Mesh connectivity
+
+- **Fixed** — A transient STUN timeout retains the recently confirmed public endpoint for bounded retries instead of immediately removing it from discovery.
+- **Fixed** — Active devices that repeatedly fail to establish any direct path can rotate their local UDP port and retry discovery, with cooldowns and protection for existing direct connections.
+
+### Local console
+
+- **Added** — Endpoint creation and endpoint lists show HTTPS certificate coverage and issuance status, including inherited certificates and retry guidance when issuance fails.
+- **Changed** — Bundled by Desktop 3.7.0 and Android 3.6.0. The mesh recovery changes run on clients and do not require a coordinator or relay upgrade.
+
 ## 2.13.0 — 2026-12-05
 
 ### Self-hosted servers

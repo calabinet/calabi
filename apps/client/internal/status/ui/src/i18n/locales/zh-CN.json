@@ -663,7 +663,23 @@
     "errorReasonTip": "节点报告了错误：{{reason}}",
     "memberCappedTooltip": "你的端点配额已用完（{{count}}/{{max}}）。删掉一个，或让组织管理员调高你的配额。",
     "memberCappedTitle": "你的端点配额已用完",
-    "memberCappedDesc": "管理员给你设置的上限是 {{max}} 条，当前已用 {{count}} 条。删掉一条，或请管理员调高——这是针对你个人的配额，升级套餐不会改变它。"
+    "memberCappedDesc": "管理员给你设置的上限是 {{max}} 条，当前已用 {{count}} 条。删掉一条，或请管理员调高——这是针对你个人的配额，升级套餐不会改变它。",
+    "cert": {
+      "label": "HTTPS 证书",
+      "ready": "已就绪",
+      "issuing": "签发中（通常 10–30 秒）",
+      "issuingShort": "证书签发中",
+      "issuingTooltip": "HTTPS 证书正在自动签发，就绪前 HTTPS 暂不可用，请稍候片刻。",
+      "issuingHint": "HTTPS 证书正在自动签发（通常 10–30 秒）。就绪前通过 https:// 访问会提示证书错误，请等待状态变为「已就绪」。",
+      "missing": "未配置证书",
+      "missingShort": "未配证书",
+      "missingTooltip": "该自定义域名尚未签发或上传证书，当前仅 HTTP 可用，HTTPS 暂不可访问。",
+      "missingHint": "该域名尚未配置 HTTPS 证书，可点击右侧按钮签发证书，或在控制台「域名管理」上传后再通过 https:// 访问。",
+      "failed": "签发失败",
+      "failedHint": "HTTPS 证书自动签发未成功（HTTP 仍可访问）。请确认该域名已解析到对应边缘节点后点击重试。",
+      "retry": "重试签发",
+      "issueNow": "签发证书"
+    }
   },
   "wizard": {
     "typeLabel": "类型",
@@ -779,7 +795,8 @@
     "tlsNeedsHttpsPort": "TLS（节点没开 HTTPS 端口）",
     "tlsPrefixRequired": "TLS 端点要填一个名字：你的证书要和它对得上",
     "typeHelpHttps": "边缘节点用平台签发的证书解密，再转给你的服务，所以能加 OAuth 登录认证、Basic 认证、请求头改写。要用自己的证书、不让边缘节点解密，选 TLS。",
-    "typeHelpTls": "用你自己服务上的证书。边缘节点只按域名转发、不解密，看不到内容；访问控制只有 IP 规则和速率限制。"
+    "typeHelpTls": "用你自己服务上的证书。边缘节点只按域名转发、不解密，看不到内容；访问控制只有 IP 规则和速率限制。",
+    "certRetryFailed": "重新发起证书签发失败"
   },
   "inspector": {
     "title": "请求检查器 · {{name}}",

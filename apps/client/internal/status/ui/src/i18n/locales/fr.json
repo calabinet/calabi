@@ -663,7 +663,23 @@
     "errorReasonTip": "Le nœud a signalé une erreur : {{reason}}",
     "memberCappedTooltip": "Votre quota d'endpoints est épuisé ({{count}}/{{max}}). Supprimez-en un, ou demandez à une administratrice de l'organisation de l'augmenter.",
     "memberCappedTitle": "Votre quota d'endpoints est épuisé",
-    "memberCappedDesc": "Une administratrice a fixé votre limite à {{max}} ; vous en utilisez {{count}}. Supprimez-en un ou demandez une augmentation — ce quota vous est personnel, changer d'offre ne le modifiera pas."
+    "memberCappedDesc": "Une administratrice a fixé votre limite à {{max}} ; vous en utilisez {{count}}. Supprimez-en un ou demandez une augmentation — ce quota vous est personnel, changer d'offre ne le modifiera pas.",
+    "cert": {
+      "label": "Certificat HTTPS",
+      "ready": "Prêt",
+      "issuing": "Émission en cours (10–30 s)",
+      "issuingShort": "Émission cert.",
+      "issuingTooltip": "Le certificat HTTPS est en cours d'émission automatique. HTTPS fonctionnera dès qu'il sera prêt.",
+      "issuingHint": "Le certificat HTTPS est en cours d'émission automatique (10–30 s). Accéder en https:// avant la fin affichera une erreur TLS.",
+      "missing": "Aucun certificat",
+      "missingShort": "Sans cert.",
+      "missingTooltip": "Ce domaine personnalisé n'a pas encore de certificat. Seul HTTP fonctionne tant qu'un certificat n'est pas émis ou importé.",
+      "missingHint": "Ce domaine n'a pas encore de certificat HTTPS. Émettez-en un ou importez-le depuis la console web avant d'utiliser https://.",
+      "failed": "Échec d'émission",
+      "failedHint": "L'émission automatique du certificat HTTPS a échoué (HTTP reste actif). Vérifiez que le DNS pointe vers le nœud edge puis réessayez.",
+      "retry": "Réessayer",
+      "issueNow": "Émettre un certificat"
+    }
   },
   "wizard": {
     "typeLabel": "Type",
@@ -779,7 +795,8 @@
     "tlsNeedsHttpsPort": "TLS (le nœud n'a pas de port HTTPS)",
     "tlsPrefixRequired": "Un endpoint TLS a besoin d'un nom : votre certificat doit y correspondre",
     "typeHelpHttps": "L'edge déchiffre avec un certificat émis par la plateforme, puis transmet à votre service : vous pouvez donc ajouter la connexion OAuth, l'authentification Basic et la réécriture d'en-têtes. Pour garder votre propre certificat sans que l'edge déchiffre, choisissez TLS.",
-    "typeHelpTls": "Votre service utilise son propre certificat. L'edge achemine uniquement selon le nom de domaine et ne déchiffre jamais : il ne voit pas le contenu. Le contrôle d'accès se limite aux règles IP et aux limites de débit."
+    "typeHelpTls": "Votre service utilise son propre certificat. L'edge achemine uniquement selon le nom de domaine et ne déchiffre jamais : il ne voit pas le contenu. Le contrôle d'accès se limite aux règles IP et aux limites de débit.",
+    "certRetryFailed": "Échec de la nouvelle demande de certificat"
   },
   "inspector": {
     "title": "Inspecteur de requêtes · {{name}}",
