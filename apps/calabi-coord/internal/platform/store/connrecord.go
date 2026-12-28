@@ -212,3 +212,35 @@ func (s *Store) SetSetting(ctx context.Context, key, value string) error {
 	}
 	return nil
 }
+
+// Use the unique key for acquisition and conditional updates for transfers.
+func (s *Store) CompareSetting(ctx context.Context, key, old, next string) (bool, error) {
+	if old == "" {
+		_, err := s.client.CoordSetting.Create().SetKey(key).SetValue(next).Save(ctx)
+		if ent.IsConstraintError(err) {
+			return false, nil
+		}
+		return err == nil, err
+	}
+	n, err := s.client.CoordSetting.Update().Where(coordsetting.Key(key), coordsetting.Value(old)).SetValue(next).Save(ctx)
+	return n == 1, err
+}
+
+// DeleteSetting removes a value if it is still old.
+func (s *Store) DeleteSetting(ctx context.Context, key, old string) (bool, error) {
+	n, err := s.client.CoordSetting.Delete().Where(coordsetting.Key(key), coordsetting.Value(old)).Exec(ctx)
+	return n == 1, err
+}
+
+// ListSettings returns the values whose key starts with prefix.
+func (s *Store) ListSettings(ctx context.Context, prefix string) (map[string]string, error) {
+	rows, err := s.client.CoordSetting.Query().Where(coordsetting.KeyHasPrefix(prefix)).All(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("coord store: list settings %q: %w", prefix, err)
+	}
+	out := make(map[string]string, len(rows))
+	for _, r := range rows {
+		out[r.Key] = r.Value
+	}
+	return out, nil
+}

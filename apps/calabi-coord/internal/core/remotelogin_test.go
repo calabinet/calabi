@@ -5,6 +5,21 @@ import (
 	"testing"
 )
 
+func TestRemoteLoginNeverGrantsAccountAccessToMac(t *testing.T) {
+	member := &Node{ID: 1, Name: "member", OS: "linux", OwnerUserID: 1, Approved: true}
+	mac := &Node{ID: 2, Name: "mac", OS: "darwin", OwnerUserID: 2, Approved: true}
+	doc := &ACLPolicy{ACLs: []ACLRule{
+		{Action: "accept", Src: []string{"user:1"}, Dst: []string{"device:2"}, Ports: []string{"tcp:17403"}},
+		{Action: "accept", Src: []string{"*"}, Dst: []string{"*"}, Ports: []string{"*"}},
+	}}
+	if got := remoteLoginFor(member, []*Node{mac}, doc); len(got) != 0 {
+		t.Fatalf("cross-member login to a Mac granted: %+v", got)
+	}
+	if got := remoteLoginFor(mac, []*Node{member}, doc); len(got) != 0 {
+		t.Fatalf("a Mac must receive no account grants: %+v", got)
+	}
+}
+
 func TestRemoteLoginRequiresExplicitDestinationPortAndDirection(t *testing.T) {
 	mac := &Node{ID: 1, Name: "mac", OS: "darwin", OwnerUserID: 1, Approved: true}
 	second := &Node{ID: 5, Name: "laptop", OS: "linux", OwnerUserID: 1, Approved: true}

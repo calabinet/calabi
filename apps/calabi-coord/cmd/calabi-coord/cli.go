@@ -15,6 +15,8 @@ import (
 	"strings"
 	"text/tabwriter"
 	"time"
+
+	"github.com/calabinet/calabi/apps/calabi-coord/internal/core"
 )
 
 // `calabi-coord authkey` and `calabi-coord invite`: mint, list and revoke the
@@ -287,10 +289,10 @@ type cliNode struct {
 
 // runDevice is `calabi-coord device`: the devices of a meshnet, and what an
 // operator does to one. Disabling or deleting a device ends its mesh session at
-// once; its tunnels stop when the grant it holds for the edge runs out, within
-// the hour.
+// once; its tunnels stop within a second where the edges are connected to this
+// coordinator, or when the grant it holds runs out (ten minutes at most).
 func runDevice(args []string) int {
-	const usage = "usage: calabi-coord device list | approve <id> | unapprove <id> | disable <id> | enable <id> | delete <id>   [flags]"
+	const usage = "usage: calabi-coord device list | approve <id> | unapprove <id> | disable <id> | enable <id> | delete [--release-addresses] <id> | revoke <id>   [flags]"
 	if len(args) == 0 {
 		fmt.Fprintln(os.Stderr, usage)
 		return 2
@@ -304,6 +306,7 @@ func runDevice(args []string) int {
 		"disable":   "/admin/meshnets/%[1]d/nodes/%[2]d/disable",
 		"enable":    "/admin/meshnets/%[1]d/nodes/%[2]d/enable",
 		"delete":    "/admin/meshnets/%[1]d/nodes/%[2]d",
+		"revoke":    "/admin/meshnets/%[1]d/nodes/%[2]d/remove",
 	}[args[0]]
 	if path == "" {
 		fmt.Fprintf(os.Stderr, "calabi-coord device: unknown command %q\n%s\n", args[0], usage)
@@ -311,6 +314,10 @@ func runDevice(args []string) int {
 	}
 	fs := flag.NewFlagSet("device "+args[0], flag.ContinueOnError)
 	af := addAdminFlags(fs)
+	release := new(bool)
+	if args[0] == "delete" {
+		release = fs.Bool("release-addresses", false, "free the device's domains and ports for other devices; by default they are kept for it")
+	}
 	if err := fs.Parse(args[1:]); err != nil {
 		return 2
 	}
@@ -328,11 +335,17 @@ func runDevice(args []string) int {
 		fmt.Fprintf(os.Stderr, "calabi-coord device %s: %v\n", args[0], err)
 		return 1
 	}
-	method := http.MethodPost
-	if args[0] == "delete" {
+	method, body := http.MethodPost, any(nil)
+	switch {
+	case *release:
+		path += "/remove"
+		body = map[string]bool{"release_names": true}
+	case args[0] == "delete":
 		method = http.MethodDelete
+	case args[0] == "revoke":
+		body = map[string]bool{"revoke_key": true}
 	}
-	if err := c.do(method, fmt.Sprintf(path, *af.meshnet, id), nil, nil); err != nil {
+	if err := c.do(method, fmt.Sprintf(path, *af.meshnet, id), body, nil); err != nil {
 		fmt.Fprintf(os.Stderr, "calabi-coord device %s: %v\n", args[0], err)
 		return 1
 	}
@@ -344,9 +357,131 @@ func runDevice(args []string) int {
 	case "enable":
 		fmt.Fprintf(os.Stderr, "Device %d enabled.\n", id)
 	case "disable":
-		fmt.Fprintf(os.Stderr, "Device %d disabled: it has left the mesh, and its tunnels stop within the hour. `device enable %d` brings it back.\n", id, id)
+		fmt.Fprintf(os.Stderr, "Device %d disabled: it has left the mesh, and its endpoints stop. `device enable %d` brings it back.\n", id, id)
 	case "delete":
-		fmt.Fprintf(os.Stderr, "Device %d deleted: it has left the mesh, and its tunnels stop within the hour. It needs a new invite to join again.\n", id)
+		kept := "Its domains and ports are kept for it."
+		if *release {
+			kept = "Its domains and ports are free for other devices."
+		}
+		fmt.Fprintf(os.Stderr, "Device %d deleted: it has left the mesh, and its endpoints stop. It needs an invite to join again. %s\n", id, kept)
+	case "revoke":
+		fmt.Fprintf(os.Stderr, "Device %d deleted, and its key can never join again. Its domains and ports are reserved until you decide: `calabi-coord endpoint list`.\n"+
+			"If somebody else may have the device, also revoke the invites it could use to join as a new one: `calabi-coord authkey list`.\n", id)
+	}
+	return 0
+}
+
+// runEndpoint is `calabi-coord endpoint`: which device each public address
+// belongs to.
+func runEndpoint(args []string) int {
+	const usage = `usage: calabi-coord endpoint <command> [flags]
+  list                         every address, and the device it belongs to
+  confirm <address> | --all    it belongs to the device it is pending for
+  assign <address> <device-id> give it to a device
+  reserve <address>            nobody may use it
+  release <address>            forget it: the next device to ask gets it
+  enforce                      devices may only use addresses that are theirs
+  stop-enforcing               any approved device may use any free address`
+	if len(args) == 0 {
+		fmt.Fprintln(os.Stderr, usage)
+		return 2
+	}
+	want, known := map[string]int{"list": 0, "confirm": 1, "assign": 2, "reserve": 1, "release": 1, "enforce": 0, "stop-enforcing": 0}[args[0]]
+	if !known {
+		fmt.Fprintf(os.Stderr, "calabi-coord endpoint: unknown command %q\n%s\n", args[0], usage)
+		return 2
+	}
+	cmd := args[0]
+	fs := flag.NewFlagSet("endpoint "+cmd, flag.ContinueOnError)
+	af := addAdminFlags(fs)
+	all := new(bool)
+	if cmd == "confirm" {
+		all = fs.Bool("all", false, "confirm every pending address")
+	}
+	if err := fs.Parse(args[1:]); err != nil {
+		return 2
+	}
+	if *all {
+		want = 0
+	}
+	if fs.NArg() != want {
+		fmt.Fprintln(os.Stderr, usage)
+		return 2
+	}
+	fail := func(err error) int {
+		fmt.Fprintf(os.Stderr, "calabi-coord endpoint %s: %v\n", cmd, err)
+		return 1
+	}
+	c, err := af.client()
+	if err != nil {
+		return fail(err)
+	}
+	const path = "/admin/endpoint-names"
+	var list core.EndpointNames
+	if err := c.do(http.MethodGet, path, nil, &list); err != nil {
+		return fail(err)
+	}
+	req := map[string]any{"action": cmd}
+	switch {
+	case cmd == "list":
+		tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+		fmt.Fprintln(tw, "ADDRESS\tSTATE\tDEVICE\tSINCE")
+		for _, n := range list.Names {
+			var devices []string
+			for _, d := range n.Devices {
+				if d.ID == 0 {
+					devices = append(devices, d.Name+" (deleted)")
+				} else {
+					devices = append(devices, fmt.Sprintf("%s (%d)", d.Name, d.ID))
+				}
+			}
+			state := n.State
+			if n.Until != nil {
+				state += ", assigned automatically"
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", n.Name, state, strings.Join(devices, ", "), n.Since.Local().Format("2006-01-02 15:04"))
+		}
+		_ = tw.Flush()
+		if list.EnforcedBy != nil {
+			fmt.Fprintf(os.Stderr, "\nTaking effect: edges connected to this coordinator already enforce it; any other opens no unconfirmed address after %s.\n", list.EnforcedBy.Local().Format("15:04"))
+		} else if list.Enforced {
+			fmt.Fprintln(os.Stderr, "\nEnforced: a device may only use the addresses that are its own.")
+		} else {
+			fmt.Fprintln(os.Stderr, "\nNot enforced: any approved device may use any free address. This is what `calabi-coord endpoint enforce` would start from.")
+		}
+		return 0
+	case *all:
+		req["action"] = "confirm-all"
+	case want > 0:
+		req["name"], req["expected"] = fs.Arg(0), ""
+		for _, n := range list.Names {
+			if strings.EqualFold(n.Name, strings.TrimSuffix(fs.Arg(0), ".")) {
+				req["expected"] = n.Expected
+			}
+		}
+		if cmd == "assign" {
+			id, err := strconv.ParseInt(fs.Arg(1), 10, 64)
+			if err != nil {
+				return fail(errors.New("the device is a number from device list"))
+			}
+			req["node_id"] = id
+		}
+	}
+	var res struct {
+		Confirmed int `json:"confirmed"`
+	}
+	if err := c.do(http.MethodPost, path, req, &res); err != nil {
+		return fail(err)
+	}
+	switch {
+	case *all:
+		fmt.Fprintf(os.Stderr, "Confirmed %d addresses.\n", res.Confirmed)
+	case cmd == "enforce":
+		fmt.Fprintln(os.Stderr, "Turned on: a device may only use the addresses that are its own. Edges connected to this coordinator enforce it now, also for devices already online. `calabi-coord endpoint list` shows which it is, and what waits for your decision.")
+	case cmd == "stop-enforcing":
+		fmt.Fprintln(os.Stderr, "No longer enforced: any approved device may use any free address.")
+	default:
+		fmt.Fprintf(os.Stderr, "%s: done.\n", fs.Arg(0))
 	}
 	return 0
 }

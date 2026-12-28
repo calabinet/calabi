@@ -287,6 +287,12 @@ func copyManifest(files []CopyFile) []byte {
 	}
 	return data
 }
+
+// CopyManifest and ValidCopyFiles serve another source of the same virtual-file paste: files
+// copied on a remote Mac.
+func CopyManifest(files []CopyFile) []byte { return copyManifest(files) }
+func ValidCopyFiles(files []CopyFile) bool { return validateCopyFiles(files) }
+
 func validateCopyFiles(files []CopyFile) bool {
 	if len(files) < 1 || len(files) > 32 {
 		return false

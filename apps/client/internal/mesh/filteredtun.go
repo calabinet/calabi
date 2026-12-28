@@ -16,11 +16,13 @@ type remoteLoginGrant struct {
 }
 
 type remoteLoginFilter struct {
-	local  netip.Addr
-	owners map[netip.Addr]bool
-	ports  map[uint16]bool
-	grants map[remoteLoginGrant]bool
-	rdp    bool
+	local         netip.Addr
+	owners        map[netip.Addr]bool
+	sameOwners    map[netip.Addr]bool
+	ports         map[uint16]bool
+	winRemotePort uint16
+	grants        map[remoteLoginGrant]bool
+	rdp           bool
 }
 
 // filteredTUN wraps the real tun device and drops inbound packets the
@@ -107,6 +109,10 @@ func (t *filteredTUN) allowInbound(pkt []byte) bool {
 		return false // unparseable: we don't know its ports, so we don't guess
 	}
 	login := t.remoteLogin.Load()
+	if login != nil && tp.dst == login.local && login.winRemotePort != 0 &&
+		tp.dstPort == login.winRemotePort && tp.proto == protoTCP && !login.sameOwners[tp.src] {
+		return false
+	}
 	if login != nil && tp.dst == login.local && login.ports[tp.dstPort] &&
 		(tp.proto == protoTCP || login.rdp && tp.proto == protoUDP) && !login.owners[tp.src] &&
 		(tp.proto != protoTCP || !login.grants[remoteLoginGrant{tp.src, tp.dstPort}]) {

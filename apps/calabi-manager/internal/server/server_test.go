@@ -36,6 +36,10 @@ type fakeCoord struct {
 	nextSvc    int64
 	tlsInfo    coordclient.ListenerTLS
 	failAuth   bool
+	removed    string // how the last device was removed
+	names      []map[string]any
+	enforced   bool
+	oldCoord   bool // it does not know who addresses belong to
 }
 
 func newFakeCoord(token string) *fakeCoord {
@@ -306,6 +310,43 @@ func (f *fakeCoord) handler() http.Handler {
 		}
 		delete(f.nodes, nodeID)
 		w.WriteHeader(http.StatusNoContent)
+	})
+
+	mux.HandleFunc("POST /admin/meshnets/{id}/nodes/{nodeID}/remove", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		nodeID, _ := strconv.ParseInt(r.PathValue("nodeID"), 10, 64)
+		if f.oldCoord || f.nodes[nodeID] == nil {
+			http.NotFound(w, r)
+			return
+		}
+		raw, _ := io.ReadAll(r.Body)
+		f.removed = string(raw)
+		delete(f.nodes, nodeID)
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("GET /admin/endpoint-names", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if f.oldCoord {
+			http.NotFound(w, r)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"enforced": f.enforced, "enforced_by": "2026-01-02T03:14:05Z", "names": f.names})
+	})
+	mux.HandleFunc("POST /admin/endpoint-names", func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Action, Name, Expected string }
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		switch {
+		case req.Action == "enforce":
+			http.Error(w, "no edge is asking this coordinator", http.StatusConflict)
+		case req.Expected != "v1":
+			http.Error(w, "this address has changed since it was listed", http.StatusConflict)
+		default:
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+		}
 	})
 
 	mux.HandleFunc("GET /admin/meshnets/{id}/usage", func(w http.ResponseWriter, r *http.Request) {
@@ -842,6 +883,51 @@ func TestManagerAcceptanceFlows(t *testing.T) {
 	}
 	if rr := doReq(h, http.MethodPost, "/api/devices/delete", `{"node_id":11}`, sameOrigin, loginResp.CSRFToken, sessionCookie); rr.Code != http.StatusOK {
 		t.Fatalf("device delete = %d %s", rr.Code, rr.Body.String())
+	}
+
+	// Who an address belongs to, and removing a device with a say in that.
+	coordAPI := fc
+	coordAPI.mu.Lock()
+	coordAPI.names = []map[string]any{{"name": "wiki.example", "state": "pending", "devices": []any{}, "since": "2026-01-02T03:04:05Z", "expected": "v1"}}
+	coordAPI.mu.Unlock()
+	if rr := doReq(h, http.MethodGet, "/api/endpoint-names", "", "", "", sessionCookie); rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), `"expected":"v1"`) || !strings.Contains(rr.Body.String(), `"supported":true`) || !strings.Contains(rr.Body.String(), `"enforced_by":"2026-01-02T03:14:05Z"`) {
+		t.Fatalf("endpoint names = %d %s", rr.Code, rr.Body.String())
+	}
+	if rr := doReq(h, http.MethodGet, "/api/endpoint-names", "", "", "", nil); rr.Code != http.StatusUnauthorized {
+		t.Fatalf("endpoint names without a session = %d", rr.Code)
+	}
+	if rr := doReq(h, http.MethodPost, "/api/endpoint-names", `{"action":"confirm","name":"wiki.example","expected":"v1"}`, sameOrigin, "", sessionCookie); rr.Code != http.StatusForbidden {
+		t.Fatalf("decision without a CSRF token = %d", rr.Code)
+	}
+	for body, want := range map[string]string{
+		`{"action":"confirm","name":"wiki.example","expected":"v1"}`: `"ok":true`,
+		`{"action":"confirm","name":"wiki.example","expected":"v0"}`: "name_changed",
+		`{"action":"enforce"}`: "no_edge_asks",
+	} {
+		if rr := doReq(h, http.MethodPost, "/api/endpoint-names", body, sameOrigin, loginResp.CSRFToken, sessionCookie); !strings.Contains(rr.Body.String(), want) {
+			t.Fatalf("%s = %d %s, want %s", body, rr.Code, rr.Body.String(), want)
+		}
+	}
+	for _, how := range []string{"release_names", "revoke_key"} {
+		coordAPI.mu.Lock()
+		coordAPI.nodes[12] = &coordclient.Node{ID: 12, Meshnet: 1, Name: "lost"}
+		coordAPI.oldCoord = true
+		coordAPI.mu.Unlock()
+		body := `{"node_id":12,"` + how + `":true}`
+		// An older coordinator must not delete it and leave the rest out.
+		if rr := doReq(h, http.MethodPost, "/api/devices/delete", body, sameOrigin, loginResp.CSRFToken, sessionCookie); rr.Code != http.StatusNotFound {
+			t.Fatalf("%s on an older coordinator = %d", how, rr.Code)
+		}
+		coordAPI.mu.Lock()
+		kept := coordAPI.nodes[12] != nil
+		coordAPI.oldCoord = false
+		coordAPI.mu.Unlock()
+		if !kept {
+			t.Fatal("deleted all the same")
+		}
+		if rr := doReq(h, http.MethodPost, "/api/devices/delete", body, sameOrigin, loginResp.CSRFToken, sessionCookie); rr.Code != http.StatusOK || !strings.Contains(coordAPI.removed, `"`+how+`":true`) {
+			t.Fatalf("%s = %d %s", how, rr.Code, coordAPI.removed)
+		}
 	}
 
 	// Admin-authored service create & delete.

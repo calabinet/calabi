@@ -39,6 +39,8 @@ type Notifier interface{ Bump(core.MeshnetID) }
 func New(coord *core.Coordinator, notif Notifier, logger *slog.Logger) http.Handler {
 	h := &handler{coord: coord, nodes: coord.Nodes, notif: notif, logger: logger}
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /admin/endpoint-names", h.listEndpointNames)
+	mux.HandleFunc("POST /admin/endpoint-names", h.endpointNameAction)
 	mux.HandleFunc("GET /admin/performance", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(coord.Performance.Snapshot())
@@ -69,6 +71,7 @@ func New(coord *core.Coordinator, notif Notifier, logger *slog.Logger) http.Hand
 	mux.HandleFunc("POST /admin/meshnets/{id}/nodes/{nodeID}/mesh/disable", h.setMeshnetNodeDisabled(true, true))
 	mux.HandleFunc("POST /admin/meshnets/{id}/nodes/{nodeID}/mesh/enable", h.setMeshnetNodeDisabled(false, true))
 	mux.HandleFunc("DELETE /admin/meshnets/{id}/nodes/{nodeID}", h.deleteNode)
+	mux.HandleFunc("POST /admin/meshnets/{id}/nodes/{nodeID}/remove", h.removeNode)
 	mux.HandleFunc("POST /admin/meshnets/{id}/nodes/{nodeID}/routes", h.approveRoutes)
 	mux.HandleFunc("POST /admin/meshnets/{id}/nodes/{nodeID}/routes/approve", h.setRouteApproval(true))
 	mux.HandleFunc("POST /admin/meshnets/{id}/nodes/{nodeID}/routes/revoke", h.setRouteApproval(false))
@@ -616,6 +619,10 @@ func (h *handler) setApproved(approved bool) http.HandlerFunc {
 // it right away. Scoped to the meshnet in the path (which the BFF pins to the
 // caller's org), so another org's node id 404s.
 func (h *handler) deleteNode(w http.ResponseWriter, r *http.Request) {
+	h.deleteNodeWith(w, r, core.RemoveNodeOptions{})
+}
+
+func (h *handler) deleteNodeWith(w http.ResponseWriter, r *http.Request, opt core.RemoveNodeOptions) {
 	meshnet, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
 		http.Error(w, "bad meshnet id", http.StatusBadRequest)
@@ -626,10 +633,14 @@ func (h *handler) deleteNode(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad node id", http.StatusBadRequest)
 		return
 	}
-	err = h.coord.DeleteNode(r.Context(), core.MeshnetID(meshnet), nodeID)
+	err = h.coord.RemoveNode(r.Context(), core.MeshnetID(meshnet), nodeID, opt)
 	h.notif.Bump(core.MeshnetID(meshnet)) // earlier service removals may have committed even if node deletion failed
 	if errors.Is(err, core.ErrNodeNotFound) {
 		http.Error(w, "node not found in this meshnet", http.StatusNotFound)
+		return
+	}
+	if errors.Is(err, core.ErrNamesNeedDB) {
+		http.Error(w, err.Error(), http.StatusNotImplemented)
 		return
 	}
 	if err != nil {
@@ -1114,6 +1125,7 @@ func (h *handler) setDisabled(disabled bool) http.HandlerFunc {
 			http.Error(w, "get node: "+err.Error(), http.StatusInternalServerError)
 			return
 		}
+		defer h.coord.EndpointChanges.Notify()
 		if err := h.nodes.SetDisabled(r.Context(), id, disabled); err != nil {
 			http.Error(w, "set disabled: "+err.Error(), http.StatusInternalServerError)
 			return
@@ -1161,6 +1173,7 @@ func (h *handler) setMeshnetNodeDisabled(disabled, meshOnly bool) http.HandlerFu
 			err = h.nodes.SetMeshDisabled(r.Context(), nodeID, disabled)
 			node.MeshDisabled = disabled
 		} else {
+			defer h.coord.EndpointChanges.Notify()
 			err = h.nodes.SetDisabled(r.Context(), nodeID, disabled)
 			node.Disabled = disabled
 		}

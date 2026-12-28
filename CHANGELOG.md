@@ -10,6 +10,65 @@ build manifest that ties them to a source commit are on the
 This file starts at 1.8.0. Earlier releases have their artifacts and
 verification instructions on the releases page, but no written changelog.
 
+## 2.15.0 — 2026-12-28
+
+This release fixes security problems in self-hosted servers, in the local console
+when other machines can reach it, and in OAuth sign-in on endpoints. Read
+**Upgrading** before you install it.
+
+### Upgrading
+
+- **Self-hosted servers:** update the coordinator and every edge together,
+  coordinator first. An edge and a coordinator on either side of this release do
+  not accept each other's endpoint grants, and endpoints are down until both are updated.
+  Devices can follow later. No setting has to change; with the new
+  `docker-compose.yml`, disabling or deleting a device also ends its endpoints at
+  once instead of within 10 minutes.
+- **A local console bound beyond loopback:** the generated unlock secret changes
+  once, and `/metrics`, `/logs` and `/tunnels` now ask for it. Set
+  `CALABI_METRICS_TOKEN` for a Prometheus server on another machine. If people you
+  don't trust could reach the console, replace the credentials an exported
+  configuration would have shown.
+- **Endpoints with OAuth sign-in:** visitors sign in again once.
+
+### Security
+
+- **Fixed** — Self-hosted: a device that was waiting for approval, or that an administrator had barred from publishing, could still open endpoints. Publishing now needs a grant of its own, which only an approved device gets.
+- **Fixed** — The local console showed its log, which contained the generated unlock secret, to other machines without asking for it. This concerned only consoles bound beyond loopback with `CALABI_STATUS_ADDR`; the default is not affected.
+- **Fixed** — OAuth sign-in on an endpoint could be passed without signing in. Sign-in state and visitor sessions are now separate, and tied to the host, the provider and the endpoint's settings.
+- **Fixed** — OAuth and Basic authentication are checked on every request, not only on the first one of a connection. Behind a proxy that shares connections between visitors, one visitor's sign-in could cover another's requests.
+- **Fixed** — An endpoint whose OAuth settings are invalid or not loaded yet answers 503 instead of letting visitors through.
+
+Thanks to **Adam Palmer** ([CWA Security](https://cwasec.com), GitHub:
+[adam-palmer1](https://github.com/adam-palmer1)) for privately reporting the
+first three: publishing without approval, the console log, and OAuth sign-in.
+Thanks also to [orshih6](https://github.com/orshih6), who privately reported the
+OAuth sign-in problem first.
+
+### Self-hosted servers
+
+- **Added** — Address protection: an external address, a domain or a port, belongs to the device that has it, and no other device can take it while that one is offline. Off by default; turn it on with `calabi-coord endpoint enforce` or in Calabi Manager under Endpoints → Addresses.
+- **Added** — `calabi-coord endpoint` and Calabi Manager list whose each address is, and confirm, assign, reserve or release it. Deleting a device can release its addresses too.
+- **Added** — `calabi-coord device revoke` shuts out a lost device's key for good.
+- **Added** — Edges ask the coordinator about their devices, on the same machine or over TLS from another one with a credential per edge. Disabling or deleting a device ends its endpoints at once, and a coordinator that is briefly away does not interrupt endpoints that are up.
+- **Fixed** — An edge without an endpoint domain starts. Leaving `CALABI_TUNNEL_DOMAIN` empty used to stop it, and the mesh relay with it. HTTPS and TLS endpoints stay off until a domain is set.
+- **Changed** — A device that asks for an address that is not its own is told so, and tries again by itself.
+
+### Mesh connectivity
+
+- **Fixed** — Devices on the same local network return to the direct local path instead of staying on a route over the internet.
+- **Fixed** — After changing its local UDP port, a device opens the new one before reporting it, so that strict firewalls do not block it.
+
+### Local console
+
+- **Added** — `CALABI_METRICS_TOKEN` lets a Prometheus server on another machine read `/metrics`, and nothing else.
+- **Fixed** — Switching organizations registers the device again by itself.
+
+### Packages and upgrades
+
+- **Changed** — The Windows and macOS daemon contains the host side of unattended remote control for the desktop app. It is off until the owner of the computer turns it on in the desktop app, and a command-line installation does not have the parts it needs.
+- Desktop and Android releases follow separately and have their own changelogs.
+
 ## 2.14.0 — 2026-12-10
 
 ### Mesh connectivity

@@ -1,0 +1,6 @@
+{
+  "generation": 1,
+  "codec": "hevc",
+  "acceleration": "hardware",
+  "first_frame_ms": 142
+}

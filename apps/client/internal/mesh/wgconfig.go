@@ -119,6 +119,9 @@ func BuildWGConfig(nm NetMap) WGConfig {
 	if standard != 0 {
 		cfg.RemoteLoginPorts = append(cfg.RemoteLoginPorts, standard)
 		for _, declaration := range nm.SelfServices {
+			if nm.Self.OS == "darwin" {
+				break // the Mac agent listens on its fixed port only
+			}
 			if declaration.Name == service && declaration.Proto == "tcp" && declaration.Port > 0 && declaration.Port <= 65535 {
 				cfg.RemoteLoginPorts = append(cfg.RemoteLoginPorts, uint16(declaration.Port))
 			}

@@ -26,6 +26,9 @@ import ko from "./locales/ko.json";
 import ja from "./locales/ja.json";
 import zhCN from "./locales/zh-CN.json";
 import zhTW from "./locales/zh-TW.json";
+// The Mac remote login page's strings live in their own files (English and 中文; other languages fall back to English).
+import macRemoteEn from "./locales/macRemote.en.json";
+import macRemoteZh from "./locales/macRemote.zh-CN.json";
 
 void i18n
   .use(LanguageDetector)
@@ -33,14 +36,14 @@ void i18n
   .init({
     resources: {
       de: { translation: de },
-      en: { translation: en },
+      en: { translation: { ...en, macRemote: macRemoteEn } },
       es: { translation: es },
       fr: { translation: fr },
       it: { translation: it },
       pt: { translation: pt },
       ko: { translation: ko },
       ja: { translation: ja },
-      "zh-CN": { translation: zhCN },
+      "zh-CN": { translation: { ...zhCN, macRemote: macRemoteZh } },
       "zh-TW": { translation: zhTW },
     },
     fallbackLng: "en",

@@ -183,6 +183,11 @@
     "viewSourceRecords": "Zugehörige Sendeeinträge anzeigen",
     "sourceInUseTitle": "Datei wird noch verwendet",
     "removeSourceConfirm": "Datei aus der Sendeliste entfernen? Das Original bleibt erhalten.",
+    "removeSelected": "Auswahl entfernen ({{count}})",
+    "removeSelectedConfirm": "{{count}} ausgewählte lokale Einträge oder zwischengespeicherte Dateien entfernen? Anderswo gespeicherte Dateien bleiben erhalten.",
+    "removeSourcesConfirm": "{{count}} ausgewählte Dateien aus der Sendeliste entfernen? Die Originale bleiben erhalten.",
+    "removeSourcesPartialConfirm": "{{count}} Dateien aus der Sendeliste entfernen? {{inUse}} weitere ausgewählte Dateien werden noch von Sendeaufgaben verwendet und bleiben erhalten. Die Originale bleiben erhalten.",
+    "removePartialFailed": "{{removed}} Einträge entfernt; {{failed}} fehlgeschlagen.",
     "receivingRestoreError": "Der Empfang konnte nicht wiederhergestellt werden. Prüfen Sie das Diagnoseprotokoll und versuchen Sie es erneut.",
     "service": {
       "entryHint": "Koppeln Sie diesen Browser zur Dateiverwaltung. Der Zugriff auf die Daemon-Konsole erteilt keine Dateiberechtigung.",
@@ -476,7 +481,7 @@
     "onThisMachine": "{{count}} auf diesem Client",
     "localInfo": "Lokale Infos",
     "clientVersion": "Client-Version",
-    "edgeNode": "Edge-Knoten",
+    "edgeNode": "Endpunkt-Knoten",
     "justStarted": "Gerade gestartet",
     "notifReconnectingTitle": "Calabi-Daemon verbindet neu",
     "notifReconnectingBody": "Die Sitzung mit dem Edge-Knoten wurde getrennt; automatische Wiederverbindung läuft.",
@@ -973,7 +978,7 @@
     "wrongSecret": "Das Geheimnis stimmt nicht.",
     "throttled": "Zu viele Versuche. Versuche es in {{seconds}} Sekunden erneut.",
     "failed": "Die Konsole ließ sich nicht entsperren. Versuche es erneut.",
-    "where": "Der Daemon schreibt das Geheimnis beim Start in sein Log, wenn die Konsole über den eigenen Rechner hinaus lauscht (bei einem Container: docker logs). Es liegt außerdem in der Datei console-secret im Datenverzeichnis des Daemons; ein eigenes legst du mit CALABI_STATUS_SECRET fest.",
+    "where": "Das erzeugte Entsperr-Geheimnis steht in der Datei console-secret im Datenverzeichnis des Daemons. Mit CALABI_STATUS_SECRET legen Sie ein eigenes fest.",
     "unavailable": "Diese Konsole nimmt nur Zugriffe vom eigenen Rechner an. Öffne sie dort oder gib dem Daemon ein Entsperr-Geheimnis (CALABI_STATUS_SECRET), um Fernzugriff zu erlauben."
   },
   "logs": {

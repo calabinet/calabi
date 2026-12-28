@@ -2070,6 +2070,10 @@ html, body {
   background: var(--c-brand-soft);
 }
 
+.action-links .select-compact {
+  width: 112px;
+}
+
 .action-links {
   display: inline-flex;
   align-items: center;

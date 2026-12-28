@@ -404,6 +404,58 @@ func (c *Client) DeleteNode(ctx context.Context, nodeID int64) error {
 	return c.do(ctx, http.MethodDelete, path, nil, nil)
 }
 
+// RemoveNode deletes a node and settles its addresses or its key. A coordinator
+// older than this answers 404 and deletes nothing.
+func (c *Client) RemoveNode(ctx context.Context, nodeID int64, releaseNames, revokeKey bool) error {
+	if nodeID <= 0 {
+		return errors.New("node id must be positive")
+	}
+	path := c.meshnetPrefix() + "/nodes/" + strconv.FormatInt(nodeID, 10) + "/remove"
+	return c.do(ctx, http.MethodPost, path, map[string]bool{"release_names": releaseNames, "revoke_key": revokeKey}, nil)
+}
+
+// EndpointNames is which device each public address belongs to.
+type EndpointNames struct {
+	Enforced bool `json:"enforced"`
+	// EnforcedBy is set while enforcement may not have reached every edge yet.
+	EnforcedBy *time.Time     `json:"enforced_by,omitempty"`
+	Names      []EndpointName `json:"names"`
+}
+
+type EndpointName struct {
+	Name    string `json:"name"`
+	State   string `json:"state"`
+	Devices []struct {
+		ID   int64  `json:"id"`
+		Name string `json:"name"`
+	} `json:"devices"`
+	Since    time.Time  `json:"since"`
+	Until    *time.Time `json:"until,omitempty"`
+	Expected string     `json:"expected"`
+}
+
+// EndpointNameAction is a decision about one address, or about all of them
+// (confirm-all, enforce, stop-enforcing).
+type EndpointNameAction struct {
+	Action   string `json:"action"`
+	Name     string `json:"name"`
+	Expected string `json:"expected"`
+	NodeID   int64  `json:"node_id"`
+}
+
+func (c *Client) ListEndpointNames(ctx context.Context) (EndpointNames, error) {
+	var out EndpointNames
+	err := c.do(ctx, http.MethodGet, "/admin/endpoint-names", nil, &out)
+	if out.Names == nil {
+		out.Names = []EndpointName{}
+	}
+	return out, err
+}
+
+func (c *Client) DecideEndpointName(ctx context.Context, in EndpointNameAction) error {
+	return c.do(ctx, http.MethodPost, "/admin/endpoint-names", in, nil)
+}
+
 // GetUsage returns device seat and alias pool usage for the pinned meshnet.
 func (c *Client) GetUsage(ctx context.Context) (SeatUsage, error) {
 	var out SeatUsage

@@ -1,0 +1,13 @@
+{
+  "generation": 2,
+  "codec": "av1",
+  "codec_id": 3,
+  "profile": "main",
+  "width": 1920,
+  "height": 1080,
+  "fps": 60,
+  "bitrate": 4000000,
+  "bit_depth": 8,
+  "chroma": "420",
+  "low_latency": true
+}

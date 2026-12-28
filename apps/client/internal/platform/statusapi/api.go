@@ -954,6 +954,11 @@ func (s *Server) handleOrgSwitch(w http.ResponseWriter, r *http.Request) {
 	if req.TargetOrgID != cfg.ActiveOrgID {
 		cfg.MeshExitNode = ""
 		cfg.FileReceiveEpoch = time.Now().UnixNano()
+		// Device registration and key binding are org-scoped in identity-svc:
+		// keeping the previous org's DeviceAccessPublicKey makes the next edge
+		// handshake prove a key that is not registered in the new org (code 2002).
+		cfg.DeviceID = 0
+		cfg.DeviceAccessPublicKey = ""
 	}
 	cfg.AccessToken = switchResp.AccessToken
 	cfg.RefreshToken = switchResp.RefreshToken

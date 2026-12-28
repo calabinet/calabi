@@ -128,6 +128,8 @@ type meshBind struct {
 	// start before its packets were held, retries at once — or the link that came
 	// up in between would never carry them.
 	heldGen atomic.Uint64
+	// lastRelayDiscoDropWarn rate-limits WARN logs for rejected relay DISCO frames.
+	lastRelayDiscoDropWarn atomic.Int64
 }
 
 // heldPacket is a packet waiting in meshBind.held, with when it was first held.
@@ -494,16 +496,44 @@ func (b *meshBind) handleRelayDisco(src meshproto.NodeKey, pkt []byte) {
 		wantDisco, known = b.discoOf[src]
 	}
 	b.dmu.Unlock()
-	if ms == nil || directOff || !known {
+	if ms == nil || directOff {
+		return
+	}
+	if !known {
+		b.warnRelayDiscoDrop("unknown_peer", src, meshproto.DiscoKey{}, meshproto.DiscoKey{})
 		return
 	}
 	sender, msg, ok := openDisco(ms.disco, pkt)
-	if !ok || sender != wantDisco || msg.Type != discoCallMeMaybe {
+	if !ok {
+		b.warnRelayDiscoDrop("decrypt_failed", src, wantDisco, meshproto.DiscoKey{})
+		return
+	}
+	if sender != wantDisco {
+		b.warnRelayDiscoDrop("disco_key_mismatch", src, wantDisco, sender)
+		return
+	}
+	if msg.Type != discoCallMeMaybe {
 		return
 	}
 	if p, ok := paths.(*discoProber); ok && p.scheduler != nil {
 		p.scheduler.handleCallMeMaybe(sender, msg.Endpoints)
 	}
+}
+
+func (b *meshBind) warnRelayDiscoDrop(reason string, src meshproto.NodeKey, want, got meshproto.DiscoKey) {
+	if b.logger == nil {
+		return
+	}
+	now := time.Now().UnixNano()
+	prev := b.lastRelayDiscoDropWarn.Load()
+	if now-prev < int64(30*time.Second) || !b.lastRelayDiscoDropWarn.CompareAndSwap(prev, now) {
+		return
+	}
+	b.logger.Warn("mesh: dropped relay disco frame",
+		"reason", reason,
+		"src_node", src.String(),
+		"want_disco", want.String(),
+		"got_disco", got.String())
 }
 
 // deliver is called from the relay client's read loop for each inbound packet.

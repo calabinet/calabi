@@ -388,6 +388,9 @@ func runTunnelUsagePurge(ctx context.Context, logger *slog.Logger, coord *core.C
 		if n > 0 {
 			logger.Info("mesh: purged tunnel traffic past retention", "rows", n)
 		}
+		if _, err := coord.PurgeEndpointNames(ctx); err != nil {
+			logger.Warn("dropping lapsed endpoint addresses failed", "err", err)
+		}
 	}
 	purge()
 	t := time.NewTicker(24 * time.Hour)

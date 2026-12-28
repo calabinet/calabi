@@ -192,6 +192,8 @@ type Controller struct {
 	// daemon never touches it. A field rather than a mutable package var, so
 	// nothing writes it while a loop is reading it.
 	reportEvery time.Duration
+	// rebindPrePunchDelay overrides rebindPrePunchWait in same-package tests.
+	rebindPrePunchDelay time.Duration
 }
 
 // reportInterval is the cadence endpointReportLoop actually runs at; 0 = off.
@@ -205,7 +207,23 @@ func (c *Controller) reportInterval() time.Duration {
 // endpointReportInterval re-reports candidate endpoints periodically so a roam
 // (new Wi-Fi, VPN up/down, a fresh reflexive address) is picked up without waiting
 // for a full reconnect.
-const endpointReportInterval = 60 * time.Second
+const (
+	endpointReportInterval = 60 * time.Second
+	// rebindPrePunchWait is how long socketRebindLoop waits after resetting the
+	// scheduler on a fresh local UDP port before publishing that new port to
+	// peers. Giving local outbound probes a 1.5s head start lets them clear up
+	// to probePrivateBeforePublicLimit (4 x 333ms) private candidates and open
+	// an outbound stateful-firewall session to the peer's public IP before the
+	// peer can send an unsolicited inbound packet that would poison the new port.
+	rebindPrePunchWait = 1500 * time.Millisecond
+)
+
+func (c *Controller) rebindPrePunch() time.Duration {
+	if c.rebindPrePunchDelay > 0 {
+		return c.rebindPrePunchDelay
+	}
+	return rebindPrePunchWait
+}
 
 // dnsRecords maps each node in the netmap (self + peers) to its overlay IP for
 // MagicDNS. Nameless or address-less entries are skipped.
@@ -303,6 +321,10 @@ func (c *Controller) Run(ctx context.Context) error {
 			// DISCO prober: ping peers' candidate endpoints and record which reach
 			// them.
 			prober = newDiscoProber(ms, c.Logger)
+			// A phone's sockets stay out of the tunnel whatever the routes say.
+			if wg, ok := c.Datapath.(*WGDatapath); ok && !wg.routing.OwnSocketsBypassTunnel() {
+				prober.viaTunnel = func(a netip.Addr) bool { return osRoutesInto(wg.overlay(), a) }
+			}
 			// Adaptive discovery needs the real, authenticated inner-packet hook.
 			// Legacy mode is a session-level rollback, including WG keepalives.
 			var rebindCh chan struct{}
@@ -910,14 +932,19 @@ func (c *Controller) reportEndpoints(ctx context.Context, nodeID int64, ms *magi
 		return
 	}
 	eps := ms.Endpoints()
+	var reflReported netip.AddrPort
+	stunCached := false
 	if sa := c.getStunServer(); sa.IsValid() {
 		now := time.Now()
 		if refl, err := ms.Reflexive(ctx, sa); err == nil && refl.IsValid() {
 			ms.RememberReflexive(refl, now)
 			eps = appendUniqueAddrPort(eps, refl)
+			reflReported = refl
 		} else if err != nil && ctx.Err() == nil {
 			if fb, ok := ms.FallbackReflexive(now); ok {
 				eps = appendUniqueAddrPort(eps, fb)
+				reflReported = fb
+				stunCached = true
 				c.Logger.Debug("mesh: reflexive-address probe failed; keeping cached reflexive endpoint",
 					"stun", sa.String(), "cached", fb.String(), "err", err)
 			} else {
@@ -935,7 +962,17 @@ func (c *Controller) reportEndpoints(ctx context.Context, nodeID int64, ms *magi
 		}
 		return
 	}
-	c.Logger.Info("mesh endpoints reported", "count", len(eps), "home_relay", c.getHome())
+	reflStr := "none"
+	if reflReported.IsValid() {
+		reflStr = reflReported.String()
+	}
+	if stunCached {
+		c.Logger.Info("mesh endpoints reported", "count", len(eps), "home_relay", c.getHome(),
+			"reflexive", reflStr, "stun_cached", true)
+	} else {
+		c.Logger.Info("mesh endpoints reported", "count", len(eps), "home_relay", c.getHome(),
+			"reflexive", reflStr)
+	}
 }
 
 // stunHostPortFor returns the host:port of the STUN endpoint for the node's home
@@ -1090,6 +1127,7 @@ func (c *Controller) socketRebindLoop(ctx context.Context, nodeID int64, ms *mag
 			if ctx.Err() != nil {
 				return
 			}
+			oldRefl := ms.LastReflexive()
 			oldPort, newPort, err := ms.Rebind()
 			if err != nil {
 				if ctx.Err() == nil {
@@ -1097,12 +1135,45 @@ func (c *Controller) socketRebindLoop(ctx context.Context, nodeID int64, ms *mag
 				}
 				continue
 			}
-			c.Logger.Info("mesh: rotated direct-path UDP port after repeated relay-only hole-punch timeouts",
-				"old_port", oldPort, "new_port", newPort)
-			c.reportEndpoints(ctx, nodeID, ms)
+			oldReflStr := "none"
+			if oldRefl.IsValid() {
+				oldReflStr = oldRefl.String()
+			}
+			if prober != nil && prober.scheduler != nil {
+				s := prober.scheduler
+				c.Logger.Info("mesh: rotated direct-path UDP port after repeated relay-only hole-punch timeouts",
+					"old_port", oldPort,
+					"new_port", newPort,
+					"old_reflexive", oldReflStr,
+					"sync_sent", s.syncSent.Load(),
+					"sync_recv", s.syncRecv.Load(),
+					"sync_limited", s.syncLimited.Load(),
+					"probes_sent", s.sent.Load(),
+					"probes_confirmed", s.confirmed.Load(),
+					"probes_timeouts", s.timeouts.Load(),
+					"replies_recv", s.replyStats.received.Load(),
+					"rebinds", s.rebinds.Load())
+			} else {
+				c.Logger.Info("mesh: rotated direct-path UDP port after repeated relay-only hole-punch timeouts",
+					"old_port", oldPort, "new_port", newPort, "old_reflexive", oldReflStr)
+			}
+			// Pre-open our own outbound firewall/NAT session on the fresh port
+			// BEFORE advertising the new port to peers. Otherwise a peer with
+			// fewer private candidates probes our brand-new port first and can
+			// trigger negative-cache/port-poisoning on strict enterprise firewalls.
 			if prober != nil && prober.scheduler != nil {
 				prober.scheduler.reset()
 			}
+			if wait := c.rebindPrePunch(); wait > 0 {
+				t := time.NewTimer(wait)
+				select {
+				case <-ctx.Done():
+					t.Stop()
+					return
+				case <-t.C:
+				}
+			}
+			c.reportEndpoints(ctx, nodeID, ms)
 		}
 	}
 }

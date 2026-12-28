@@ -73,12 +73,21 @@ type config struct {
 	MeshRelayOnly        bool   `json:"mesh_relay_only"`
 	MeshReceiveDelayMs   uint32 `json:"mesh_receive_delay_ms"`
 	MeshReceiveDropEvery uint32 `json:"mesh_receive_drop_every"`
+	// ExtensionOnly marks a process running only the VPN datapath (iOS
+	// PacketTunnel extension): skips catalog registration and file-transfer
+	// background loops, shrinks the log ring, and applies the iOS memory cap.
+	ExtensionOnly bool `json:"extension_only"`
+	// MemoryLimitMiB overrides the Go soft memory limit (debug.SetMemoryLimit)
+	// when > 0. On iOS with ExtensionOnly it defaults to 30 MiB.
+	MemoryLimitMiB int `json:"memory_limit_mib"`
 }
 
 // Core is one phone client. Create it once per process with New.
 type Core struct {
 	rdpMu      sync.Mutex
 	rdpTickets map[string]rdpTicket
+	macMu      sync.Mutex
+	macTickets map[string]macTicket
 	cfg        config
 	platform   Platform
 	logger     *slog.Logger
@@ -98,6 +107,9 @@ type Core struct {
 	// A read-only session with a self-hosted server, for its lists while the
 	// phone is not connected (selfhosted_view.go).
 	viewer selfhosted.Viewer
+
+	// External mesh authority pushed by the iOS PacketTunnel extension.
+	extAuth externalAuthorityStore
 }
 
 // New creates the core. configJSON is a config object (see config).
@@ -114,7 +126,12 @@ func New(configJSON string, p Platform) (*Core, error) {
 	}
 	cfg.BFFURL = strings.TrimRight(cfg.BFFURL, "/")
 
-	c := &Core{cfg: cfg, platform: p, logs: newLogRing(2000)}
+	applyMemoryBudget(cfg)
+	ringSize := defaultLogRingSize
+	if cfg.ExtensionOnly {
+		ringSize = extensionLogRingSize
+	}
+	c := &Core{cfg: cfg, platform: p, logs: newLogRing(ringSize)}
 	c.logger = slog.New(&platformLogHandler{platform: p, ring: c.logs, level: slog.LevelInfo})
 
 	// Process-wide, like the VPN they describe. Installed before anything opens
@@ -141,7 +158,11 @@ func New(configJSON string, p Platform) (*Core, error) {
 	c.hc = &http.Client{Timeout: 20 * time.Second, Transport: transport}
 	c.api = c.routes()
 	// Covers an app upgrade with an existing login, even before joining mesh.
-	c.reportCatalog(context.Background())
+	// The iOS PacketTunnel extension skips this so the main app owns catalog
+	// reporting and the extension avoids extra startup allocations/traffic.
+	if !cfg.ExtensionOnly {
+		c.reportCatalog(context.Background())
+	}
 	return c, nil
 }
 
@@ -178,7 +199,7 @@ func (c *Core) Connect() error {
 		}
 	}
 	c.engine = startEngine(c)
-	if c.cfg.FileTransferV1 {
+	if !c.cfg.ExtensionOnly && c.cfg.FileTransferV1 {
 		go c.filesLoop(c.engine)
 	}
 	return nil
@@ -228,7 +249,7 @@ func (c *Core) reconnect() {
 	defer c.mu.Unlock()
 	if c.engine == nil {
 		c.engine = startEngine(c)
-		if c.cfg.FileTransferV1 {
+		if !c.cfg.ExtensionOnly && c.cfg.FileTransferV1 {
 			go c.filesLoop(c.engine)
 		}
 	}

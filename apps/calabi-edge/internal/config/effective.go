@@ -70,6 +70,10 @@ func LoadEffective(path string) (cfg Config, notes Notes, err error) {
 	if err := cfg.ValidateRole(); err != nil {
 		return Config{}, notes, err
 	}
+	// Here and not in main, for the reason resolveCertIdentity gives above.
+	if w := cfg.dropHTTPSWithoutDomain(); w != "" {
+		notes.Warnings = append(notes.Warnings, w)
+	}
 	// An edge with no way to accept a client serves nobody: bff-edge on the
 	// platform, the coordinator's key everywhere else. Checked after
 	// normalization: a standalone edge keeping bff-edge is flipped back to
@@ -97,4 +101,21 @@ func LoadEffective(path string) (cfg Config, notes Notes, err error) {
 		return Config{}, notes, err
 	}
 	return cfg, notes, nil
+}
+
+// dropHTTPSWithoutDomain turns the HTTPS port off on a standalone edge that has
+// no base domain, and returns the line to log. Such an edge has no control plane
+// to bring certificates and no domain to make one for, so there is nothing to
+// serve HTTPS with. Refusing to start over it would also take down the mesh relay
+// and the TCP/UDP endpoints, which need neither.
+//
+// Only standalone: a platform edge without a certificate source is
+// misconfigured, and still refuses to start.
+func (c *Config) dropHTTPSWithoutDomain() string {
+	if !c.IsStandaloneMode() || !c.ServesTunnels() || c.Tunnel.BaseDomain != "" || c.Tunnel.HTTPSPort == 0 {
+		return ""
+	}
+	port := c.Tunnel.HTTPSPort
+	c.Tunnel.HTTPSPort = 0
+	return fmt.Sprintf("no tunnel.base_domain: HTTPS and TLS endpoints are off, and port %d is not opened; mesh, TCP and UDP endpoints are not affected. Set a domain to turn them on", port)
 }

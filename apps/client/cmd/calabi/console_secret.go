@@ -16,6 +16,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/calabinet/calabi/apps/client/internal/creds"
@@ -26,6 +27,10 @@ import (
 // beside the local token, so a second client on the machine (its own data dir)
 // has its own secret, and a service's is protected like the rest of its files.
 const consoleSecretFile = "console-secret"
+
+// Older generated secrets may already have been logged. A version marker
+// makes the migration idempotent even if the previous bind address is unknown.
+var currentConsoleSecret = regexp.MustCompile("^v2-[a-z2-7]{6}(-[a-z2-7]{6}){3}$")
 
 // shortConsoleSecret is the length below which a chosen secret earns a warning.
 // Guesses are rate-limited, so a short one is not free to find, but a generated
@@ -38,8 +43,7 @@ const shortConsoleSecret = 12
 //   - "generated": fresh, and now saved for the next run.
 //
 // A generated secret is kept rather than rolled on every start: a secret that
-// changed with each restart would lock out whoever just learned it, and for a
-// service the only place to learn it again is a log. To roll it, delete the
+// changed with each restart would lock out the operator. To roll it, delete the
 // file and restart.
 func resolveConsoleSecret() (secret, source, path string, err error) {
 	if v := strings.TrimSpace(os.Getenv("CALABI_STATUS_SECRET")); v != "" {
@@ -51,9 +55,11 @@ func resolveConsoleSecret() (secret, source, path string, err error) {
 	}
 	path = filepath.Join(dir, consoleSecretFile)
 	if b, rerr := os.ReadFile(path); rerr == nil {
-		if v := strings.TrimSpace(string(b)); v != "" {
+		if v := strings.TrimSpace(string(b)); currentConsoleSecret.MatchString(v) {
 			return v, "file", path, nil
 		}
+	} else if !os.IsNotExist(rerr) {
+		return "", "", "", rerr
 	}
 	if secret, err = newConsoleSecret(); err != nil {
 		return "", "", "", err
@@ -63,25 +69,34 @@ func resolveConsoleSecret() (secret, source, path string, err error) {
 	}
 	// Best-effort, like every other write into this directory.
 	defer func() { _ = creds.SecureDataDir() }()
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, []byte(secret+"\n"), 0o600); err != nil {
+	tmp, err := os.CreateTemp(dir, ".console-secret-*")
+	if err != nil {
 		return "", "", "", err
 	}
-	if err := os.Rename(tmp, path); err != nil {
+	defer os.Remove(tmp.Name())
+	_, err = tmp.WriteString(secret + "\n")
+	closeErr := tmp.Close()
+	if err != nil {
+		return "", "", "", err
+	}
+	if closeErr != nil {
+		return "", "", "", closeErr
+	}
+	if err = os.Rename(tmp.Name(), path); err != nil {
 		return "", "", "", err
 	}
 	return secret, "generated", path, nil
 }
 
 // newConsoleSecret is 120 random bits as four groups of six base32 letters and
-// digits — long enough not to be guessed, short enough to type from a log.
+// digits — long enough not to be guessed, short enough to type from the file.
 func newConsoleSecret() (string, error) {
 	var b [15]byte
 	if _, err := rand.Read(b[:]); err != nil {
 		return "", err
 	}
 	s := strings.ToLower(base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(b[:]))
-	return s[0:6] + "-" + s[6:12] + "-" + s[12:18] + "-" + s[18:24], nil
+	return "v2-" + s[0:6] + "-" + s[6:12] + "-" + s[12:18] + "-" + s[18:24], nil
 }
 
 // configureConsoleUnlock arms srv with the unlock secret and says where to find
@@ -91,9 +106,11 @@ func configureConsoleUnlock(logger *slog.Logger, srv *status.Server, bindAddr st
 	secret, source, path, err := resolveConsoleSecret()
 	if err != nil {
 		logger.Warn("console: visitors from other machines stay refused — could not set up the unlock secret", "err", err)
+		configureMetricsToken(logger, srv, "")
 		return
 	}
 	srv.SetConsoleSecret(secret)
+	configureMetricsToken(logger, srv, secret)
 	host, _, _ := net.SplitHostPort(bindAddr)
 	switch {
 	case source == "env":
@@ -103,13 +120,35 @@ func configureConsoleUnlock(logger *slog.Logger, srv *status.Server, bindAddr st
 		}
 		logger.Info("console: visitors from other machines must enter the unlock secret set in CALABI_STATUS_SECRET")
 	case !isLoopbackHost(host):
-		// The one set-up where somebody is about to need it — and for a container
-		// the log is the only place they can read it. So print it, not just the
-		// file it is in.
-		logger.Warn("console: listening beyond this machine — visitors from other machines must enter this unlock secret",
-			"secret", secret, "stored_in", path)
+		logger.Warn("console: remote unlock requires the secret in this protected file", "stored_in", path)
 	default:
 		logger.Debug("console: visitors from other machines (e.g. through a reverse proxy) must enter the unlock secret",
 			"stored_in", path)
 	}
+}
+
+// minMetricsToken is the shortest CALABI_METRICS_TOKEN accepted. Unlike the
+// unlock secret, guesses at it are not rate-limited — a scraper with a stale
+// token retries for ever and must not lock anyone out — so its length is what
+// stops guessing.
+const minMetricsToken = 20
+
+// configureMetricsToken lets a Prometheus server on another machine read
+// /metrics with "Authorization: Bearer <CALABI_METRICS_TOKEN>". Unset, only this
+// machine and unlocked visitors can. A token that is not safe to use is ignored,
+// and the log says why without repeating it.
+func configureMetricsToken(logger *slog.Logger, srv *status.Server, unlockSecret string) {
+	token := strings.TrimSpace(os.Getenv("CALABI_METRICS_TOKEN"))
+	switch {
+	case token == "":
+		return
+	case len(token) < minMetricsToken:
+		logger.Warn("console: CALABI_METRICS_TOKEN ignored — it is too short", "length", len(token), "minimum", minMetricsToken)
+		return
+	case token == unlockSecret:
+		logger.Warn("console: CALABI_METRICS_TOKEN ignored — it must differ from the unlock secret, which opens the whole console")
+		return
+	}
+	srv.SetMetricsToken(token)
+	logger.Info("console: /metrics can be read from other machines with CALABI_METRICS_TOKEN")
 }

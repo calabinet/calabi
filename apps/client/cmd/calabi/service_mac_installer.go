@@ -119,6 +119,8 @@ func (m *macInstallerService) run(ctx context.Context, sub string) int {
 		fmt.Fprintln(m.stderr, "uninstall: this service was installed by the macOS installer — remove it the same way:")
 		fmt.Fprintln(m.stderr, "  sudo launchctl bootout "+m.target())
 		fmt.Fprintln(m.stderr, "  sudo rm -f "+macInstallerDaemonPlist)
+		fmt.Fprintln(m.stderr, `  for a in guard capture check; do sudo launchctl bootout gui/$(id -u)/net.calabi.remote-$a 2>/dev/null; sudo rm -f /Library/LaunchAgents/net.calabi.remote-$a.plist; done`)
+		fmt.Fprintln(m.stderr, `  sudo rm -rf /var/run/calabi`)
 		fmt.Fprintln(m.stderr, `  sudo rm -rf "/Library/Application Support/Calabi" /Applications/Calabi.app`)
 		fmt.Fprintln(m.stderr, "  (the last line also deletes the service's saved sign-in and settings)")
 		return 1

@@ -67,6 +67,10 @@ type fakeEdge struct {
 	nodes     []meshproto.NodeKey // grant edge: the node each of them proved
 	refreshes int                 // grant edge: renewed grants it took
 	expired   int                 // grant edge: sessions it ended for an expired grant
+	taken     map[string]bool     // domains it refuses as another device's
+	asked     int                 // tunnels it was asked for
+	ctrl      net.Conn            // the latest session's control stream
+	features  []string            // what that client said in HELLO
 }
 
 // startFakeEdge starts a token edge.
@@ -122,9 +126,15 @@ func (e *fakeEdge) serve(c net.Conn) {
 		return
 	}
 	defer st.Close()
-	if f, err := proto.ReadFrame(st); err != nil || f.Type != proto.FrameHello {
+	f, err := proto.ReadFrame(st)
+	if err != nil || f.Type != proto.FrameHello {
 		return
 	}
+	var said proto.HelloRequest
+	_ = proto.Unmarshal(f.Payload, &said)
+	e.mu.Lock()
+	e.ctrl, e.features = st, said.Features
+	e.mu.Unlock()
 	hello := &proto.HelloAck{ProtocolMajor: uint32(proto.CurrentMajor), ServerID: "fake-edge"}
 	var ch meshproto.EdgeChallenge
 	var eph [meshproto.KeyLen]byte
@@ -138,7 +148,7 @@ func (e *fakeEdge) serve(c net.Conn) {
 	if _, err := proto.WriteFrame(st, ack); err != nil {
 		return
 	}
-	f, err := proto.ReadFrame(st)
+	f, err = proto.ReadFrame(st)
 	if err != nil || f.Type != proto.FrameAuth {
 		return
 	}
@@ -147,7 +157,7 @@ func (e *fakeEdge) serve(c net.Conn) {
 	var g meshproto.RelayGrant
 	ok := ar.Token == e.token
 	if e.coord != nil {
-		g, err = meshproto.VerifyRelayGrant(e.coord, ar.Grant, time.Now())
+		g, err = meshproto.VerifyPublishGrant(e.coord, ar.Grant, time.Now())
 		ok = err == nil && meshproto.OpenEdgeProof(ch, eph, g.Node, ar.Proof) == nil
 	}
 	resp := &proto.AuthResponse{TenantID: "1", ClientID: "c1", SessionID: "s1", BaseDomain: "tunnel.example.com"}
@@ -192,12 +202,16 @@ func (e *fakeEdge) serve(c net.Conn) {
 			if !ok {
 				return
 			}
+			if f.Type == proto.FrameNewProxy {
+				e.newProxy(st, f)
+				continue
+			}
 			if f.Type != proto.FrameAuthRefresh || e.coord == nil {
 				continue
 			}
 			var rr proto.AuthRefresh
 			_ = proto.Unmarshal(f.Payload, &rr)
-			ng, err := meshproto.VerifyRelayGrant(e.coord, rr.Grant, time.Now())
+			ng, err := meshproto.VerifyPublishGrant(e.coord, rr.Grant, time.Now())
 			if err != nil || ng.Node != g.Node {
 				return
 			}
@@ -214,6 +228,36 @@ func (e *fakeEdge) serve(c net.Conn) {
 			e.mu.Unlock()
 			return
 		}
+	}
+}
+
+// newProxy opens a tunnel named after its domain, unless the domain is taken.
+func (e *fakeEdge) newProxy(st net.Conn, f proto.Frame) {
+	var req proto.NewProxyRequest
+	_ = proto.Unmarshal(f.Payload, &req)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.asked++
+	resp := &proto.NewProxyResponse{ProxyID: "p-" + req.Domain, Domain: req.Domain}
+	if e.taken[req.Domain] {
+		resp = &proto.NewProxyResponse{Error: proto.NewError(proto.CodeAddressTaken, "calabi.err.proxy.address_taken", "taken")}
+	}
+	out, _ := proto.EncodePayload(proto.FrameNewProxyResp, resp)
+	_, _ = proto.WriteFrame(st, out)
+}
+
+// setTaken makes a domain another device's, or free again, and ends the tunnel
+// on it when it is taken.
+func (e *fakeEdge) setTaken(domain string, taken bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.taken == nil {
+		e.taken = map[string]bool{}
+	}
+	e.taken[domain] = taken
+	if taken && e.ctrl != nil {
+		out, _ := proto.EncodePayload(proto.FrameCloseProxy, &proto.CloseProxyRequest{ProxyID: "p-" + domain, Reason: "taken"})
+		_, _ = proto.WriteFrame(e.ctrl, out)
 	}
 }
 
@@ -456,7 +500,7 @@ func (f *fakeSHCoord) GetEdgeAccess(_ context.Context, req *meshpb.GetEdgeAccess
 		return nil, status.Error(codes.FailedPrecondition, meshproto.AwaitingApproval)
 	}
 	exp := time.Now().Add(f.grantTTL)
-	grant, err := meshproto.SignRelayGrant(f.grantKey, meshproto.RelayGrant{Node: f.node, Meshnet: 1, Scope: meshproto.RelayScopeAll, Expiry: exp})
+	grant, err := meshproto.SignPublishGrant(f.grantKey, meshproto.RelayGrant{Node: f.node, Meshnet: 1, Scope: meshproto.RelayScopeAll, Expiry: exp})
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}

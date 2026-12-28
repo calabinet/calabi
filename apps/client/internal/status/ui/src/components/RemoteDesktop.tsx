@@ -33,6 +33,9 @@ function point(target: HTMLElement, width: number, height: number, x: number, y:
   ] as const;
 }
 
+// How often the hub card's picture is refreshed; the same for Windows, SSH and Mac sessions.
+const THUMBNAIL_INTERVAL_MS = 2000;
+
 export default function RemoteDesktop({ id, active, native, compare, frameWait, onPreview }: {
   id: string; active: boolean; native: boolean; compare: boolean; frameWait: boolean;
   onPreview: (id: string, image: string) => void;
@@ -105,7 +108,7 @@ export default function RemoteDesktop({ id, active, native, compare, frameWait, 
       let retryDelay = 0;
       try {
         const result = await remoteFrame(id, revision.current, pollCursor ? cursorRevision.current : undefined,
-          native && Date.now() - lastThumbnail >= 700, frameWait && pollCursor);
+          native && Date.now() - lastThumbnail >= THUMBNAIL_INTERVAL_MS, frameWait && pollCursor);
         pollCursor = true;
         if (stopped || document.hidden || epoch !== viewEpoch) return;
         const bytes = result instanceof ArrayBuffer ? new Uint8Array(result) : Uint8Array.from(result);
@@ -183,7 +186,7 @@ export default function RemoteDesktop({ id, active, native, compare, frameWait, 
               }
             }
             setReady(true);
-            if (Date.now() - lastThumbnail >= 700) {
+            if (Date.now() - lastThumbnail >= THUMBNAIL_INTERVAL_MS) {
               lastThumbnail = Date.now();
               const ctx = thumb.getContext("2d");
               if (ctx) {

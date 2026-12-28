@@ -150,6 +150,7 @@ CALABI_COORD_MESH_ADMIN_ADDR=127.0.0.1:9500 \
 CALABI_COORD_MESH_ADMIN_TOKEN=a-long-random-secret \
 CALABI_COORD_PUBLIC_ADDR=server.example.com:7012 \
 CALABI_COORD_EDGE_ADDR=server.example.com:7443 \
+CALABI_COORD_EDGE_TOKEN_FILE=./edge.token \
 CALABI_COORD_GRANT_PUBKEY_FILE=./coord.pub \
 CALABI_COORD_DERP_ADDR=server.example.com:3340 \
 CALABI_COORD_DERP_STUN_PORT=3478 \
@@ -227,6 +228,73 @@ proxy that terminates TLS. Invites for it need
 ---
 
 ## The edge
+
+**Ending a removed device's endpoints at once.** The edge can ask the coordinator
+about devices, over a credential the coordinator makes. Without it everything
+else works, and a device you disable or delete keeps its endpoints until its
+[grant](#what-is-a-grant) runs out, up to 10 minutes.
+
+- On the coordinator, set `CALABI_COORD_EDGE_TOKEN_FILE` (as above). It needs the
+  mesh admin listener with a token, and writes the credential there once.
+- On the edge, set `CALABI_EDGE_REGISTRY_TOKEN_FILE` to the same file, read-only.
+  Keep it private, and apart from the operator token.
+- The edge asks at `http://127.0.0.1:9500`. An edge on another machine needs an
+  address of its own for this, and a credential of its own:
+  1. On the coordinator, set `CALABI_COORD_EDGE_CHECK_ADDR=:9600`. It answers
+     nothing but these questions there, over TLS with the coordinator's own
+     certificate. Open the port to your edges only.
+  2. Write a random credential of 32 characters or more next to the first file,
+     under the edge's name: `openssl rand -hex 32 > edge.token.tokyo`. Copy it to
+     that edge. Deleting the file shuts that edge out, and no other.
+  3. On the edge, set `CALABI_EDGE_REGISTRY_TOKEN_FILE` to its copy,
+     `CALABI_EDGE_REGISTRY_URL=https://coord.example.com:9600`, and, for a
+     self-signed certificate, `CALABI_EDGE_REGISTRY_PIN` to what
+     `calabi-coord fingerprint` prints.
+
+  An HTTPS proxy in front of the admin listener works too. Let it pass
+  `POST /internal/edge/authorize`, query string included, and nothing else, with a
+  timeout over 30 seconds.
+
+**Upgrading from 2.14.0 or earlier.** Update the coordinator and every edge in
+one go, coordinator first: an edge and a coordinator on either side of this
+release do not accept each other's grants for endpoints, and endpoints are down
+until both are updated. Devices can follow later. No setting has to change.
+Visitors who signed in with OAuth sign in again.
+
+<a id="address-protection"></a>
+
+**Whose address it is.** By default an approved device can take the domain or port
+of another device in the same network while that one is offline. Address
+protection ends that: an external address then belongs to the device that has it.
+It is off until you turn it on, and needs the credential above on **every** edge,
+and a coordinator with a database.
+
+```bash
+./calabi-coord endpoint list               # who has what; before you turn it on, what it would start from
+./calabi-coord endpoint enforce            # turn it on (stop-enforcing: off)
+./calabi-coord endpoint confirm --all      # or one address: confirm wiki.example.com
+./calabi-coord endpoint assign wiki.example.com 5     # a device's ID
+./calabi-coord endpoint reserve tcp://edge.example.com:20005   # nobody may use it
+./calabi-coord endpoint release wiki.example.com      # the next device to ask gets it
+```
+
+- Turning it on records the addresses devices have reported. Endpoints in use stay
+  up. An address nobody has confirmed yet is *pending*: its device goes on using
+  it, and no other device can take it.
+- An address several devices reported is *contested*. Whoever is on it stays, and
+  nobody can open it anew until you assign it.
+- A device that asks for an address that is not its own is told so, and keeps
+  asking now and then, so it comes up by itself once you decide in its favour.
+- An address the edge picked by itself is freed after 7 days out of use.
+- Edges connected to the coordinator follow the new rule at once, also for devices
+  that are online. One that cannot reach it opens no new endpoints on unconfirmed
+  addresses after 10 minutes at most, and checks those already open once it can
+  reach it again. For those 10 minutes `endpoint list` and Calabi Manager say that
+  protection is taking effect.
+- Port addresses include the edge's `public.host`: change that, and they are new
+  addresses.
+- Only domains and ports a daemon reported are known beforehand. An address used
+  by `calabi http` alone is recorded when it is in use after you turn this on.
 
 The edge reads a YAML file (`./calabi-edge -config edge.yaml`):
 
@@ -385,6 +453,9 @@ HTTPS on `tunnel.https_port` with a self-signed wildcard certificate it makes in
 `state.dir` (`edge-https.crt`). Browsers show a warning unless you import it. A
 self-hosted edge does not get Let's Encrypt certificates automatically yet.
 
+Without a `base_domain`, a self-hosted edge does not open `https_port`: HTTPS and
+TLS endpoints are off. The mesh and TCP/UDP endpoints work.
+
 ### A relay on its own
 
 To add a relay in another place — closer to some of your devices — run the edge
@@ -436,14 +507,21 @@ It prints a `calabi://join?…` link, a QR code, and the same as a
 
 ./calabi-coord device list
 ./calabi-coord device disable 5            # the ID column; `enable 5` undoes it
-./calabi-coord device delete 5
+./calabi-coord device delete 5             # --release-addresses 5: and free its external addresses
+./calabi-coord device revoke 5             # lost or not trusted: its key never joins again
 ./calabi-coord device approve 5            # when the network requires approval
 ```
 
 - **To remove a device, disable or delete it.** It leaves the mesh at once, and
-  its endpoints stop within the hour ([why](#what-is-a-grant)). A deleted device
-  needs a new invite to come back.
-- **Revoking a key** stops new devices from joining with it. Devices it already
+  its endpoints stop at once, or within 10 minutes when the edge cannot ask the
+  coordinator ([why](#what-is-a-grant)). A deleted device
+  needs a new invite to come back, and then has its external addresses again,
+  unless you released them.
+- **When a device is lost or no longer trusted, revoke it.** It is deleted, its
+  key is refused for good, and its external addresses are reserved until you
+  assign or release them. This cannot be undone. Revoke any reusable invite that
+  was on it as well: with one, it could join as a new device.
+- **Revoking an invite's key** stops new devices from joining with it. Devices it already
   admitted stay ([why](#why-does-revoking-a-key-not-remove-its-devices)).
 - The coordinator stores only a hash of each key, so a key is shown once, when
   it is made.
@@ -455,8 +533,8 @@ It prints a `calabi://join?…` link, a QR code, and the same as a
 `calabi-manager` is an optional single-binary web UI that talks to the coordinator's private mesh admin API (`CALABI_COORD_MESH_ADMIN_ADDR`). It lets you manage your self-hosted server from a browser:
 
 - **Mesh** — network overview and live status, individual subnet route and host stand-in (`/32`) approvals, device-declared and admin-added services with reachability checks, and persistent approval policies (require device approval, auto-approve subnets, alias pool budget).
-- **Endpoints** — view reported endpoints and 30-day traffic, purge stale offline records, toggle global endpoint publishing, set a per-device endpoint cap, or block endpoint publishing per device.
-- **Devices** — approve, rename, tag (`tag:*`), disable/enable mesh access or the whole device, review exit-device authorization, and delete devices.
+- **Endpoints** — view reported endpoints and 30-day traffic, purge stale offline records, toggle global endpoint publishing, set a per-device endpoint cap, block endpoint publishing per device, or decide which device an external address belongs to ([address protection](#address-protection)).
+- **Devices** — approve, rename, tag (`tag:*`), disable/enable mesh access or the whole device, review exit-device authorization, delete devices, and revoke the key of a lost one.
 - **Invites & account** — create single-use, multi-use, or reusable invites with QR codes and revoke them; change the administrator password and sign out other browser sessions from the user menu (**Account & Security**).
 
 ### Running the binary directly
@@ -651,9 +729,42 @@ or the next free one.
 
 **From other machines.** To reach the console from elsewhere, bind it beyond
 loopback with `CALABI_STATUS_ADDR`. Visitors then enter its unlock secret first:
-the daemon prints it at startup and keeps it in `console-secret` in its data
-directory, or takes yours from `CALABI_STATUS_SECRET`. The console is plain HTTP;
+read the generated secret from `console-secret` in the daemon’s protected data
+directory, or set `CALABI_STATUS_SECRET`. On first use, the updated daemon replaces legacy file secrets once. For system services, read the file in the service account’s data directory. Older exported logs may still contain the old secret. Review access to those logs and rotate any potentially exposed application secrets. The console uses plain HTTP;
 across a network you don't trust, put it behind an SSH tunnel or an HTTPS proxy.
+
+**Metrics from other machines.** The daemon serves Prometheus metrics at
+`/metrics`. On the same machine they need nothing. To scrape them from another
+one, set `CALABI_METRICS_TOKEN` in the daemon's environment — at least 20
+characters, and not the unlock secret (`openssl rand -hex 32`) — and send it as a
+bearer token:
+
+```yaml
+scrape_configs:
+  - job_name: calabi-client
+    authorization:
+      credentials_file: /etc/prometheus/calabi-metrics-token
+    static_configs:
+      - targets: ["192.0.2.10:7400"]
+```
+
+The token reads `/metrics` and nothing else: no logs, no endpoints, no settings.
+To change it, set a new value and restart the daemon.
+
+**Upgrading from 2.14.0 or earlier.** For a console bound beyond loopback:
+
+- **The generated unlock secret changes once**, at the first start of the new
+  version, because older versions printed it in the log. Read the new one from
+  `console-secret`. One you set yourself with `CALABI_STATUS_SECRET` stays; if
+  that log may have been seen by others, change it yourself.
+- **`/metrics`, `/logs` and `/tunnels` now need the unlock secret** from other
+  machines. A Prometheus server that scraped the daemon gets 401 until you set
+  `CALABI_METRICS_TOKEN` on both sides. `/healthz` stays open.
+- **If the console was reachable by people you don't trust**, its log was too:
+  review what it contained, and replace any credential an exported configuration
+  would have shown, such as an OAuth client secret.
+- **Going back to an older version** prints the secret in the log again. Set
+  `CALABI_STATUS_SECRET` yourself afterwards, and change it when you return.
 
 **Editing `calabi.yaml` by hand.** Console edits rewrite the file: values stay,
 comments do not, and a managed-by header is added. For a file you keep under
@@ -914,15 +1025,20 @@ the mesh.
 ### What is a grant?
 
 A grant is what a device shows the edge to get in. The coordinator signs one for
-each device: the device's key, its network, and an expiry an hour ahead. The
-edge admits a device that shows a valid grant and proves it holds the key the
-grant names — for endpoints and the relay alike.
+each device: the device's key, its network, and an expiry. The edge admits a
+device that shows a valid grant and proves it holds the key the grant names.
+There are two kinds, and neither passes for the other: one for endpoints, good
+for 10 minutes, and one for the relay, good for an hour.
 
-- A device asks the coordinator for a fresh grant before each connection to the
-  edge, and renews it when a third of the hour is left.
-- The edge checks grants by itself; it does not ask the coordinator. So when you
-  disable or delete a device, the device can no longer renew, and the edge ends
-  its endpoints when the grant it holds runs out — within the hour.
+- A device asks the coordinator for a fresh endpoint grant before each connection
+  to the edge, and renews it when half its life is left (a third, before this
+  release).
+- **When you disable or delete a device**, it can no longer renew. An edge that
+  [asks the coordinator](#the-edge) ends its endpoints at once; one that does not,
+  or cannot reach it, ends them when the grant runs out — within 10 minutes.
+- **When the coordinator is away**, endpoints that are up stay up until their
+  grants run out: an outage of two minutes costs none, whenever it starts. New
+  connections to the edge need a fresh grant, so they wait for the coordinator.
 
 ### How do devices trust the edge's certificate?
 

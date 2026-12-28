@@ -152,3 +152,53 @@ func TestGrantExpiryIsBounded(t *testing.T) {
 		t.Fatalf("grant lapsed within one refresh interval: %v", err)
 	}
 }
+
+func TestNetmapNeverPublishes(t *testing.T) {
+	c := newTestCoord()
+	c.AuthKeys = NewMemAuthKeyStore()
+	issuer, pub := signingIssuer(t)
+	c.RelayGrants = issuer
+	c.PlatformSettings = NewMemPlatformSettingStore()
+	ctx := context.Background()
+	n, err := c.Register(ctx, RegisterInput{Meshnet: 7, Name: "laptop", NodeKey: key(1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, approved := range []bool{false, true} {
+		if err := c.Nodes.SetApproved(ctx, n.ID, approved); err != nil {
+			t.Fatal(err)
+		}
+		n.Approved = approved
+		snap, err := c.PrepareNetMapSnapshot(ctx, 7)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, get := range []func(context.Context, int64) (*NetMap, error){c.NetMapFor, snap.NetMapFor} {
+			m, err := get(ctx, n.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = meshproto.VerifyRelayGrant(pub, m.RelayGrant, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			if _, err = meshproto.VerifyPublishGrant(pub, m.RelayGrant, time.Now()); err == nil {
+				t.Fatal("wrong grant purpose")
+			}
+		}
+		_, grant, err := c.EdgeAccess(ctx, n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (len(grant) != 0) != approved {
+			t.Fatal("approval ignored")
+		}
+	}
+	for _, raw := range []string{"", "invalid", "null"} {
+		if err := c.PlatformSettings.SetSetting(ctx, SettingSelfHostEndpointSettings, raw); err != nil {
+			t.Fatal(err)
+		}
+		if _, grant, _ := c.EdgeAccess(ctx, n); len(grant) > 0 {
+			t.Fatal("invalid settings failed open")
+		}
+	}
+}

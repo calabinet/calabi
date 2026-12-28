@@ -68,10 +68,12 @@ func main() {
 		os.Exit(runInvite(args[1:]))
 	case args[0] == "device":
 		os.Exit(runDevice(args[1:]))
+	case args[0] == "endpoint":
+		os.Exit(runEndpoint(args[1:]))
 	case args[0] == "route":
 		os.Exit(runRoute(args[1:]))
 	default:
-		fmt.Fprintf(os.Stderr, "unknown command %q (commands: fingerprint, pubkey, authkey, invite, device, route; flags: -version)\n", args[0])
+		fmt.Fprintf(os.Stderr, "unknown command %q (commands: fingerprint, pubkey, authkey, invite, device, route, endpoint; flags: -version)\n", args[0])
 		os.Exit(2)
 	}
 
@@ -103,6 +105,14 @@ func main() {
 		logger.Error("calabi-coord wiring failed", "err", err)
 		os.Exit(1)
 	}
+	if coord.SelfHosted() && env("EDGE_TOKEN_FILE") != "" {
+		if meshAdmin.Addr == "" {
+			logger.Error("CALABI_COORD_EDGE_TOKEN_FILE has no effect without CALABI_COORD_MESH_ADMIN_ADDR: edges ask about devices on that listener")
+		}
+	}
+	if coord.SelfHosted() {
+		logNameEnforcement(context.Background(), coord, logger)
+	}
 	logger.Info("calabi-coord core wired")
 	// Listener security, resolved once: the gRPC server serves it, and the
 	// admin API reports it (invite links carry its fingerprint).
@@ -114,7 +124,7 @@ func main() {
 	coord.ListenerTLS = listenerTLS.listener()
 
 	notif := core.NewNotifier()
-	extra := withConnRecordPurge(coord, logger, withEdgeDirectory(edgeDirectoryOf(coord), withEdgeDERPWatcher(notif, meshAdminServer(meshAdmin, coord, notif, logger))))
+	extra := withConnRecordPurge(coord, logger, withEdgeDirectory(edgeDirectoryOf(coord), withEdgeDERPWatcher(notif, meshAdminServer(meshAdmin, coord, notif, listenerTLS, logger))))
 	if platform, ok := auth.(interface{ DevicePolicy() *identity.DevicePolicy }); ok {
 		if policy := platform.DevicePolicy(); policy != nil {
 			coord.PlatformDeviceAllowed = policy.Allows
@@ -202,7 +212,7 @@ func withConnRecordPurge(coord *core.Coordinator, logger *slog.Logger, next func
 // meshAdminServer returns an svcboot Extra hook that serves the node-admin HTTP
 // API on CALABI_COORD_MESH_ADMIN_ADDR. If that env is unset it serves nothing and
 // simply blocks until shutdown, so no port is opened by default.
-func meshAdminServer(set meshAdminSettings, coord *core.Coordinator, notif *core.Notifier, logger *slog.Logger) func(context.Context) error {
+func meshAdminServer(set meshAdminSettings, coord *core.Coordinator, notif *core.Notifier, t coordTLS, logger *slog.Logger) func(context.Context) error {
 	return func(ctx context.Context) error {
 		if set.Addr == "" {
 			<-ctx.Done()
@@ -212,6 +222,9 @@ func meshAdminServer(set meshAdminSettings, coord *core.Coordinator, notif *core
 		if set.Token != "" {
 			h = meshAdminAuth(set.Token, h)
 		}
+		edge := edgeChannel(coord, set.Token, env("EDGE_TOKEN_FILE"), logger)
+		h = registryHandler(h, edge)
+		go serveEdgeListener(ctx, env("EDGE_CHECK_ADDR"), edge, t, logger)
 		srv := &http.Server{Addr: set.Addr, Handler: h}
 		go func() {
 			<-ctx.Done()

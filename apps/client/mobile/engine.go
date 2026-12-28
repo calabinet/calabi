@@ -2,6 +2,8 @@ package mobile
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -71,9 +73,10 @@ const (
 // engine is one connected session: from enrollment to a running datapath. It
 // lives from Core.Connect to Core.Disconnect and retries on its own in between.
 type engine struct {
-	c      *Core
-	cancel context.CancelFunc
-	done   chan struct{}
+	sessionID string
+	c         *Core
+	cancel    context.CancelFunc
+	done      chan struct{}
 	// kick cuts a retry wait short. A network change is when a connection that
 	// just failed is most likely to work again, and on a phone the change that
 	// broke a session usually ends it before the platform's callback arrives,
@@ -107,8 +110,10 @@ type engine struct {
 }
 
 func startEngine(c *Core) *engine {
+	var sid [16]byte
+	_, _ = rand.Read(sid[:])
 	ctx, cancel := context.WithCancel(context.Background())
-	e := &engine{c: c, cancel: cancel, done: make(chan struct{}), kick: make(chan struct{}, 1), state: stateConnecting,
+	e := &engine{sessionID: hex.EncodeToString(sid[:]), c: c, cancel: cancel, done: make(chan struct{}), kick: make(chan struct{}, 1), state: stateConnecting,
 		reauth: mesh.NewReauthState(0, false, nil), profile: c.selfHosted()}
 	if p := e.profile; p != nil {
 		// Persisted: a phone that has forgotten its auth key must still come

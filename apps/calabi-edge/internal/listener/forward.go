@@ -183,7 +183,14 @@ func (f *Forward) handle(peer net.Conn) {
 	// raw TLS ClientHello with no HTTP semantics — the public SNI listener has
 	// no HTTP gates either, so it keeps just the IP rule and logs the refusal
 	// before closing without an HTTP response.
-	if p := sess.Proxy(target.ProxyID); p != nil {
+	proxy := sess.Proxy(target.ProxyID)
+	if proxy == nil && hdr.Kind != mesh.KindSNI {
+		// Being set up or torn down; its policy is unknown. See http.go.
+		writeVisitorError(peer, head, 502, visitorerr.ErrNoTunnel)
+		f.observeRequest(hdr.Kind, "no_tunnel")
+		return
+	}
+	if p := proxy; p != nil {
 		if pol := p.LoadPolicy(); pol != nil {
 			if pol.HasIPRules() && !pol.AllowIPString(hdr.VisitorIP) {
 				if hdr.Kind == mesh.KindSNI {
@@ -208,15 +215,18 @@ func (f *Forward) handle(peer net.Conn) {
 					noteAccess(sess, target.ProxyID, hdr.VisitorIP, accesslog.DeniedRate)
 					return
 				}
-				if pol.HasOAuth() {
-					// https=true for a relayed HTTPS visitor so the redirect_uri
-					// it is sent to matches the scheme it arrived on.
-					if pol.GateOAuth(peer, hdr.Path, hdr.Host, hdr.Kind == mesh.KindHTTPS,
-						headerValue(head, "Cookie"), time.Now()) {
-						f.observeRequest(hdr.Kind, "oauth_redirect")
-						noteAccess(sess, target.ProxyID, hdr.VisitorIP, accesslog.DeniedAuth)
-						return
-					}
+				// https=true for a relayed HTTPS visitor so the redirect_uri it
+				// is sent to matches the scheme it arrived on.
+				if outcome := gateLogin(peer, pol, head, hdr.Path, hdr.Host,
+					hdr.Kind == mesh.KindHTTPS); outcome != "" {
+					f.observeRequest(hdr.Kind, outcome)
+					noteAccess(sess, target.ProxyID, hdr.VisitorIP, accesslog.DeniedAuth)
+					return
+				}
+				if pol.RequiresVisitorAuth() && !framingIsClear(head) {
+					writeStatus(peer, 400, "Bad Request")
+					f.observeRequest(hdr.Kind, "bad_framing")
+					return
 				}
 			}
 		}
@@ -279,12 +289,24 @@ func (f *Forward) handle(peer net.Conn) {
 		err   error
 	}
 	errCh := make(chan result, 2)
+	from, to := io.Reader(br), io.Writer(peer)
+	// Every later request on this connection is checked too — see http.go.
+	if hdr.Kind != mesh.KindSNI && proxy.LoadPolicy().RequiresVisitorAuth() {
+		gate := newVisitorGate(peer, br, head, proxy, hdr.Host, hdr.Kind == mesh.KindHTTPS, func(outcome string) {
+			f.observeRequest(hdr.Kind, outcome)
+			if isAuthDenial(outcome) {
+				noteAccess(sess, target.ProxyID, hdr.VisitorIP, accesslog.DeniedAuth)
+			}
+		})
+		defer gate.close()
+		from, to = gate, gate.responses
+	}
 	go func() {
-		n, e := io.Copy(newBytesMeter(lim.Writer(stream), inC), br)
+		n, e := io.Copy(newBytesMeter(lim.Writer(stream), inC), from)
 		errCh <- result{"visitor->stream", n, e}
 	}()
 	go func() {
-		n, e := io.Copy(newBytesMeter(lim.Writer(peer), outC), stream)
+		n, e := io.Copy(newBytesMeter(lim.Writer(to), outC), stream)
 		errCh <- result{"stream->visitor", n, e}
 	}()
 	first := <-errCh

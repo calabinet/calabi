@@ -19,10 +19,8 @@
 // server→client here (logs only flow one way). The day we add a UI
 // terminal we'll revisit.
 //
-// Auth: none. The status server binds to 127.0.0.1 only, and logs are
-// not user data we want to gate aggressively. If the threat model
-// grows to "another local user on the same Windows machine", the
-// local-token middleware can be extended to cover these too.
+// consoleGuard authorizes both routes. A long-lived SSE connection must
+// also stop sending events when the remote session expires.
 package status
 
 import (
@@ -41,9 +39,9 @@ const (
 )
 
 // registerLogsRoutes wires /logs and /logs/stream onto mux.
-func registerLogsRoutes(mux *http.ServeMux) {
+func (s *Server) registerLogsRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/logs", handleLogsTail)
-	mux.HandleFunc("/logs/stream", handleLogsStream)
+	mux.HandleFunc("/logs/stream", s.handleLogsStream)
 }
 
 func handleLogsTail(w http.ResponseWriter, r *http.Request) {
@@ -77,7 +75,13 @@ func handleLogsTail(w http.ResponseWriter, r *http.Request) {
 //     doesn't lose context).
 //  3. Subscribe to the hub; pump every received line as "data: <line>\n\n".
 //  4. On context cancel (browser closed tab, server shutdown), unsubscribe.
-func handleLogsStream(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleLogsStream(w http.ResponseWriter, r *http.Request) {
+	local := localRequest(r)
+	live := func() bool { return local || s.lock.unlocked(r) }
+	if !live() {
+		http.Error(w, "console locked", http.StatusUnauthorized)
+		return
+	}
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
@@ -86,19 +90,16 @@ func handleLogsStream(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Connection", "keep-alive")
-	// Bare cross-origin guard: SSE shouldn't be reachable from a 3p
-	// origin even by accident. Browsers respect Access-Control-Allow-Origin
-	// here; setting it to the loopback ensures only our own UI loads it.
-	w.Header().Set("Access-Control-Allow-Origin", "http://127.0.0.1:7400")
-
 	hub := logging.GetHub()
 	// Initial backlog so a refresh isn't a blank screen.
 	for _, ln := range hub.Tail(50) {
+		if !live() {
+			return
+		}
 		writeSSE(w, ln)
 	}
-	flusher.Flush()
-
 	sub := hub.Subscribe(r.Context())
+	flusher.Flush()
 	heartbeat := time.NewTicker(25 * time.Second)
 	defer heartbeat.Stop()
 
@@ -107,12 +108,15 @@ func handleLogsStream(w http.ResponseWriter, r *http.Request) {
 		case <-r.Context().Done():
 			return
 		case ln, ok := <-sub:
-			if !ok {
+			if !ok || !live() {
 				return
 			}
 			writeSSE(w, ln)
 			flusher.Flush()
 		case <-heartbeat.C:
+			if !live() {
+				return
+			}
 			// SSE comment line; browsers ignore but proxies see traffic.
 			_, _ = fmt.Fprintf(w, ": ping %d\n\n", time.Now().Unix())
 			flusher.Flush()

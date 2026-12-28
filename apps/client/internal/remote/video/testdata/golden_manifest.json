@@ -1,0 +1,109 @@
+{
+  "version": 1,
+  "binary_frames": [
+    {
+      "file": "video_v1_h264_key.bin",
+      "frame_type": 103,
+      "header_size": 17,
+      "display_id": 1,
+      "sequence": 7,
+      "pts_us": 1000000,
+      "flags": 1,
+      "keyframe": true,
+      "codec": "h264",
+      "codec_id": 1,
+      "generation": 0,
+      "payload_len": 32
+    },
+    {
+      "file": "video_v2_h264_gen1_key.bin",
+      "frame_type": 117,
+      "header_size": 24,
+      "display_id": 1,
+      "sequence": 1,
+      "pts_us": 16667,
+      "flags": 1,
+      "keyframe": true,
+      "codec": "h264",
+      "codec_id": 1,
+      "reserved": 0,
+      "generation": 1,
+      "payload_len": 32
+    },
+    {
+      "file": "video_v2_hevc_gen2_key.bin",
+      "frame_type": 117,
+      "header_size": 24,
+      "display_id": 2,
+      "sequence": 42,
+      "pts_us": 33333,
+      "flags": 1,
+      "keyframe": true,
+      "codec": "hevc",
+      "codec_id": 2,
+      "reserved": 0,
+      "generation": 2,
+      "payload_len": 80
+    },
+    {
+      "file": "video_v2_av1_gen3_key.bin",
+      "frame_type": 117,
+      "header_size": 24,
+      "display_id": 3,
+      "sequence": 100,
+      "pts_us": 50000,
+      "flags": 1,
+      "keyframe": true,
+      "codec": "av1",
+      "codec_id": 3,
+      "reserved": 0,
+      "generation": 3,
+      "payload_len": 14
+    },
+    {
+      "file": "video_v2_hevc_videotoolbox_key.bin",
+      "frame_type": 117,
+      "header_size": 24,
+      "display_id": 1,
+      "sequence": 1,
+      "pts_us": 16667,
+      "flags": 1,
+      "keyframe": true,
+      "codec": "hevc",
+      "codec_id": 2,
+      "reserved": 0,
+      "generation": 7,
+      "payload_len": 4857
+    }
+  ],
+  "json_frames": [
+    {
+      "file": "capabilities_v2.json",
+      "frame_type": 20
+    },
+    {
+      "file": "ready_hevc_gen1.json",
+      "frame_type": 21
+    },
+    {
+      "file": "fallback_first_frame_timeout.json",
+      "frame_type": 22
+    },
+    {
+      "file": "feedback_sample.json",
+      "frame_type": 23
+    },
+    {
+      "file": "select_hevc.json",
+      "frame_type": 24
+    },
+    {
+      "file": "config_hevc_gen1.json",
+      "frame_type": 116
+    },
+    {
+      "file": "config_av1_gen2.json",
+      "frame_type": 116
+    }
+  ]
+}

@@ -753,6 +753,69 @@ func TestProbeSchedulerCallMeMaybePreservesLANPriority(t *testing.T) {
 	}
 }
 
+func TestProbeSchedulerSkipsTunnelRoutedSubnetEndpoints(t *testing.T) {
+	s, _ := schedulerFixture(1)
+	p := s.p
+	key := meshproto.DiscoKey{77}
+	lan := netip.MustParseAddrPort("192.168.10.5:41641")
+	pub := netip.MustParseAddrPort("203.0.113.9:41641")
+
+	// Start with both LAN and public candidates, and an active path mistakenly on LAN.
+	s.update([]Peer{{DiscoKey: key, Endpoints: []netip.AddrPort{lan, pub}}})
+	now := time.Unix(1_700_000_000, 0)
+	p.mu.Lock()
+	p.paths[key] = peerPath{ep: lan, confirmed: now}
+	p.mu.Unlock()
+
+	// Enable accept-routes covering 192.168.10.0/24 (and an exit default route, which must not block public).
+	s.setRoutes(WGConfig{
+		ExitNode: meshproto.NodeKey{1},
+		Peers: []WGPeer{{
+			PublicKey: meshproto.NodeKey{1},
+			DiscoKey:  key,
+			AllowedIPs: []netip.Prefix{
+				netip.MustParsePrefix("100.64.0.2/32"),
+				netip.MustParsePrefix("192.168.10.0/24"),
+				netip.MustParsePrefix("0.0.0.0/0"),
+			},
+		}},
+	})
+
+	if !s.isTunnelRouted(lan.Addr()) {
+		t.Fatal("expected accepted subnet IP to be tunnel-routed")
+	}
+	if s.isTunnelRouted(pub.Addr()) {
+		t.Fatal("expected public IP not to be blocked by 0.0.0.0/0 in isTunnelRouted")
+	}
+
+	// setRoutes must have pruned the LAN candidate and evicted the looping direct path.
+	s.mu.Lock()
+	cands := append([]probeCandidate(nil), s.peers[key].candidates...)
+	s.mu.Unlock()
+	if len(cands) != 1 || cands[0].ep != pub {
+		t.Fatalf("candidates after setRoutes = %+v, want only %s", cands, pub)
+	}
+	p.mu.Lock()
+	_, stillOnLan := p.paths[key]
+	p.mu.Unlock()
+	if stillOnLan {
+		t.Fatal("active direct path on tunnel-routed subnet IP was not evicted")
+	}
+
+	// Subsequent update, CallMeMaybe, and ping boost must not re-add the tunnel-routed LAN IP.
+	s.update([]Peer{{DiscoKey: key, Endpoints: []netip.AddrPort{lan, pub}}})
+	s.handleCallMeMaybeAt(key, []netip.AddrPort{lan, pub}, now)
+	s.peers[key].active.Store(now.UnixNano())
+	s.requestFromAt(key, lan, now)
+
+	s.mu.Lock()
+	cands = append([]probeCandidate(nil), s.peers[key].candidates...)
+	s.mu.Unlock()
+	if len(cands) != 1 || cands[0].ep != pub {
+		t.Fatalf("candidates after update/CallMeMaybe/request = %+v, want only %s", cands, pub)
+	}
+}
+
 func BenchmarkProbeSchedulerObserve(b *testing.B) {
 	s, peers := schedulerFixture(1000)
 	addr := netip.MustParseAddr("100.64.0.2")

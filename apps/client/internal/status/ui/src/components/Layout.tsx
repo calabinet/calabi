@@ -24,6 +24,7 @@ import {
   DisconnectOutlined,
 } from "@ant-design/icons";
 import {
+  Alert,
   Avatar,
   Badge,
   Dropdown,
@@ -37,7 +38,8 @@ import {
   message,
 } from "antd";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { hasPrivacyWarning, privacyWarningKey } from "../lib/remote/privacyWarning";
 import { Link, Outlet, useLocation } from "react-router-dom";
 import { api } from "../api/client";
 import Logo from "./Logo";
@@ -49,7 +51,7 @@ import type {
   EdgeAffinity,
   EdgeList,
   Healthz,
-  Lifecycle,
+  MeshStatus,
   OrgListResponse,
   Snapshot,
   TunnelList,
@@ -63,18 +65,59 @@ import { LANGS, resolveLang, type LangCode } from "../i18n/languages";
 const { Sider, Header, Content } = AntLayout;
 const { Text } = Typography;
 
-const lifecycleColor: Record<Lifecycle, string> = {
-  starting: "processing",
-  connecting: "processing",
-  connected: "success",
-  reconnecting: "warning",
-  stopped: "default",
-  fatal: "error",
-  unavailable: "error",
-  unknown: "default",
-};
+// Aligns the top-bar client status with web/console's overallDeviceStatus:
+// suspended/disabled first, then online whenever either the endpoint edge
+// session or the mesh session is connected, and only offline/error when both
+// paths are down.
+function overallClientStatus(
+  health: Healthz | undefined,
+  mesh: MeshStatus | undefined,
+  standalone: boolean,
+  selfHostedMeshState?: string,
+  selfHostedEdgeConnected?: boolean,
+): { badge: "success" | "processing" | "warning" | "error" | "default"; labelKey: string } | null {
+  if (!health && !mesh && !standalone) return null;
+  if (standalone && selfHostedMeshState === "disabled") {
+    return { badge: "error", labelKey: "selfHosted.state.disabled" };
+  }
+  const endpointOnline = standalone
+    ? Boolean(selfHostedEdgeConnected)
+    : health?.state === "connected";
+  const meshOnline = standalone
+    ? selfHostedMeshState === "connected"
+    : Boolean(mesh?.enabled && mesh?.up && !mesh?.paused);
+  if (endpointOnline || meshOnline) {
+    return { badge: "success", labelKey: "lifecycle.connected" };
+  }
+  if (!standalone && health?.state === "reconnecting") {
+    return { badge: "warning", labelKey: "lifecycle.reconnecting" };
+  }
+  const endpointConnecting =
+    !standalone && (health?.state === "starting" || health?.state === "connecting");
+  const meshConnecting = standalone
+    ? selfHostedMeshState === "connecting"
+    : Boolean(mesh?.enabled && !mesh?.up && !mesh?.paused && !mesh?.enrollment_error);
+  if (endpointConnecting || meshConnecting) {
+    return { badge: "processing", labelKey: "lifecycle.connecting" };
+  }
+  if (!standalone && health?.state === "unavailable") {
+    return { badge: "error", labelKey: "lifecycle.unavailable" };
+  }
+  if (!standalone && health?.state === "fatal") {
+    return { badge: "error", labelKey: "lifecycle.fatal" };
+  }
+  return { badge: "default", labelKey: "mesh.presence.offline" };
+}
 
 export default function Layout() {
+  const [lockWarning, setLockWarning] = useState(hasPrivacyWarning);
+  useEffect(() => {
+    const sync = (event: StorageEvent) => {
+      if (event.key === privacyWarningKey) setLockWarning(hasPrivacyWarning());
+    };
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, []);
   useEffect(() => { void setLoginWindow(false); }, []);
   const { t, i18n } = useTranslation();
   const currentLang: LangCode = resolveLang(i18n.language);
@@ -87,6 +130,12 @@ export default function Layout() {
     queryKey: ["healthz"],
     queryFn: api.healthz,
     refetchInterval: 5_000,
+  });
+  const { data: mesh } = useQuery<MeshStatus>({
+    queryKey: ["mesh"],
+    queryFn: api.mesh,
+    refetchInterval: 5_000,
+    retry: false,
   });
 
   // snap + edges feed the top-bar 「<region>」 chip — we used to
@@ -125,6 +174,13 @@ export default function Layout() {
   const standalone = me?.plan?.code === "standalone";
   // What a self-hosted console is connected to, and leaving it.
   const { data: selfHosted } = useSelfHosted(standalone);
+  const clientStatus = overallClientStatus(
+    health,
+    mesh,
+    standalone,
+    selfHosted?.mesh?.state,
+    selfHosted?.edge?.connected,
+  );
   const leaveSelfHosted = useLeaveSelfHosted();
   // Agent mode: the daemon runs on a pinned API-key identity. The daemon 403s
   // sign-in / sign-out / org-switch (IDENTITY changes), so those affordances are
@@ -1037,10 +1093,10 @@ export default function Layout() {
                 </Tag>
               </Tooltip>
             )}
-            {health && (
+            {clientStatus && (
               <Badge
-                status={lifecycleColor[health.state] as any}
-                text={t(`lifecycle.${health.state}`)}
+                status={clientStatus.badge}
+                text={t(clientStatus.labelKey)}
               />
             )}
           </Space>
@@ -1126,6 +1182,11 @@ export default function Layout() {
           </Space>
         </Header>
         <UpdateBanner />
+        {lockWarning && <Alert type="warning" showIcon closable message={t("macRemote.win.privacyLockWarning")}
+          onClose={() => {
+            setLockWarning(false);
+            try { localStorage.removeItem(privacyWarningKey); } catch { /* storage disabled */ }
+          }} />}
         <Content
           className={`calabi-content${active === "overview" ? " overview-content" : ""}`}
           style={{

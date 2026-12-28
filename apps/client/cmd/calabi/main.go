@@ -300,9 +300,15 @@ func main() {
 	case "mode":
 		// platform | standalone — the client's explicit operating mode.
 		os.Exit(runMode(rest))
+	case "mac-remote":
+		// Unattended remote control of this Mac, switched by the person at the Mac.
+		os.Exit(runMacRemote(rest))
 	case "mesh":
 		// The WireGuard mesh subsystem — `calabi mesh up|status|down`.
 		os.Exit(runMesh(rest))
+	case "winremote-focus":
+		// Internal helper of the self-built Windows remote session, run as the signed-in person.
+		os.Exit(runWinRemoteFocus(rest))
 	case "rdp-ime-agent":
 		// Internal Windows session helper spawned by the LocalSystem service
 		// with TokenUIAccess so RDP auto-keyboard works on elevated windows.

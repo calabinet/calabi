@@ -31,8 +31,8 @@ var providers = map[string]providerDef{
 			if err := getJSON(ctx, hc, "https://openidconnect.googleapis.com/v1/userinfo", tok, &u); err != nil {
 				return "", err
 			}
-			if u.Email == "" {
-				return "", errors.New("oauth: google userinfo returned no email")
+			if u.Email == "" || !u.EmailVerified {
+				return "", errors.New("oauth: google userinfo returned no verified email")
 			}
 			return u.Email, nil
 		},

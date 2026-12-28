@@ -558,6 +558,7 @@ func runPlatformDaemon(args []string) int {
 			// switch handlers.
 			if c, err := creds.Load(); err == nil && c != nil {
 				state.SetActiveOrgID(c.ActiveOrgID)
+				state.SetLocalIdentity(c.Fingerprint, c.DeviceID)
 				// The switch cleared the exit device unless it was to the same
 				// org (it names a device of the org left); the Rebind below
 				// starts the new session without it.
@@ -654,8 +655,16 @@ func runPlatformDaemon(args []string) int {
 	if daemonSocketPath() != "" {
 		selfHosted.socketBFF = newPlatformSetupClient(bffConsoleURL)
 	}
+	macRemoteSvc := newMacRemote(logger, meshCtl)
+	winRemoteSvc := newWinRemote(logger, meshCtl, filepath.Dir(lock.Path()))
+	macViewerSvc := newMacViewer(logger, meshCtl)
+	winViewerSvc := newWinViewer(logger, meshCtl)
 	attachAPI := func(mux *http.ServeMux) {
 		apiServer.Register(mux)
+		macRemoteSvc.register(mux)
+		winRemoteSvc.register(mux)
+		macViewerSvc.register(mux)
+		winViewerSvc.register(mux)
 		mux.HandleFunc("/v1/usage/mesh", meshMeter.handleMeshUsage)
 		selfHosted.register(mux)
 	}
@@ -668,6 +677,12 @@ func runPlatformDaemon(args []string) int {
 	}
 	stopFiles := startFileControl(ctx, logger, meshCtl, consoleURL)
 	defer stopFiles()
+	macRemoteDone := make(chan struct{})
+	go func() { defer close(macRemoteDone); macRemoteSvc.run(ctx) }()
+	winRemoteDone := make(chan struct{})
+	go func() { defer close(winRemoteDone); winRemoteSvc.run(ctx) }()
+	// Ends any remote-control session (locking the host) before the daemon exits.
+	defer func() { cancel(); <-macRemoteDone; <-winRemoteDone }()
 	// Registered after cancel's defer, so it runs first: cancel, then wait for
 	// the listener to go.
 	defer func() {
@@ -1177,6 +1192,27 @@ func runOneSession(
 				// The anchor moved (a new edge, or a new region): whoever keys
 				// off it — the mesh relay home — should look again now.
 				onEdgeAnchored()
+			}
+		}
+	}
+	// Ensure the device (and its mesh key proof) is registered in the active
+	// org BEFORE dialing the edge. After an org switch or a transient login-time
+	// failure, DeviceID / DeviceAccessPublicKey is empty; registering up front
+	// avoids a handshake deadlock where edge rejects an unbound/missing device
+	// before post-handshake registration can run.
+	if cfg, lerr := creds.Load(); lerr == nil && cfg != nil && (cfg.DeviceID == 0 || cfg.DeviceAccessPublicKey == "") {
+		bff := envOr("CALABI_BFF_CONSOLE", defaultBFFConsole)
+		if tok, kind := resolveCredential(); kind == credAPIKey {
+			if err := clientreg.EnsureAgent(cfg, bff, version, tok); err != nil {
+				logger.Warn("pre-handshake: agent auto-register failed", "err", err)
+			} else {
+				logger.Info("pre-handshake: agent registered", "device_id", cfg.DeviceID)
+			}
+		} else if kind == credLogin && cfg.User.ID != 0 {
+			if err := clientreg.Ensure(cfg, bff, version); err != nil {
+				logger.Warn("pre-handshake: device auto-register failed", "err", err)
+			} else {
+				logger.Info("pre-handshake: device registered", "device_id", cfg.DeviceID)
 			}
 		}
 	}

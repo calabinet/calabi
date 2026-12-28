@@ -96,7 +96,7 @@ export default function SshSession({ id, active, filesOpen, onCloseFiles, onPrev
     const previewTimer = window.setInterval(() => {
       capturePreview();
       void savePreview();
-    }, 700);
+    }, 2000); // same pace as the Windows and Mac thumbnails
     const observer = new ResizeObserver(() => { if (selected.current) fit.fit(); });
     observer.observe(node);
     activate.current = () => {

@@ -191,7 +191,9 @@ func (h *handler) handleDeleteDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		NodeID int64 `json:"node_id"`
+		NodeID       int64 `json:"node_id"`
+		ReleaseNames bool  `json:"release_names"`
+		RevokeKey    bool  `json:"revoke_key"`
 	}
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4*1024))
 	dec.DisallowUnknownFields()
@@ -199,7 +201,13 @@ func (h *handler) handleDeleteDevice(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "bad_request", "node_id must be a positive integer")
 		return
 	}
-	if err := h.coord.DeleteNode(r.Context(), body.NodeID); err != nil {
+	var err error
+	if body.ReleaseNames || body.RevokeKey {
+		err = h.coord.RemoveNode(r.Context(), body.NodeID, body.ReleaseNames, body.RevokeKey)
+	} else {
+		err = h.coord.DeleteNode(r.Context(), body.NodeID)
+	}
+	if err != nil {
 		h.writeCoordError(w, "delete device", err)
 		return
 	}
@@ -207,6 +215,55 @@ func (h *handler) handleDeleteDevice(w http.ResponseWriter, r *http.Request) {
 		"ok":      true,
 		"node_id": body.NodeID,
 	})
+}
+
+// handleListEndpointNames is which device each public address belongs to.
+// supported is false when the coordinator cannot say: it is older, or has no
+// database.
+func (h *handler) handleListEndpointNames(w http.ResponseWriter, r *http.Request) {
+	if _, _, ok := h.requireSession(w, r); !ok {
+		return
+	}
+	list, err := h.coord.ListEndpointNames(r.Context())
+	var apiErr *coordclient.APIError
+	if errors.As(err, &apiErr) && (apiErr.StatusCode == http.StatusNotFound || apiErr.StatusCode == http.StatusNotImplemented) {
+		writeJSON(w, http.StatusOK, map[string]any{"supported": false, "names": []any{}})
+		return
+	}
+	if err != nil {
+		h.writeCoordError(w, "list endpoint addresses", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"supported": true, "enforced": list.Enforced, "enforced_by": list.EnforcedBy, "names": list.Names})
+}
+
+func (h *handler) handleEndpointNameAction(w http.ResponseWriter, r *http.Request) {
+	if !h.requireWrite(w, r) {
+		return
+	}
+	var body coordclient.EndpointNameAction
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64*1024))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&body); err != nil || body.Action == "" {
+		writeAPIError(w, http.StatusBadRequest, "bad_request", "action is required")
+		return
+	}
+	if err := h.coord.DecideEndpointName(r.Context(), body); err != nil {
+		var apiErr *coordclient.APIError
+		if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusConflict {
+			switch {
+			case strings.Contains(apiErr.Body, "has changed since"):
+				writeAPIError(w, http.StatusConflict, "name_changed", apiErr.Body)
+				return
+			case strings.Contains(apiErr.Body, "no edge is asking"):
+				writeAPIError(w, http.StatusConflict, "no_edge_asks", apiErr.Body)
+				return
+			}
+		}
+		h.writeCoordError(w, "decide endpoint address", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (h *handler) handleCreateService(w http.ResponseWriter, r *http.Request) {

@@ -52,9 +52,15 @@ func TestEdgeAccessGivesTheEdgeAndAGrantForTheCaller(t *testing.T) {
 		if len(resp.GetEdges()) != 1 || resp.GetEdges()[0].GetAddr() != "edge.example.com:7443" || resp.GetEdges()[0].GetPin() != testEdgePin {
 			t.Fatalf("%s: edges = %v", how, resp.GetEdges())
 		}
-		g, err := meshproto.VerifyRelayGrant(pub, resp.GetGrant(), time.Now())
+		g, err := meshproto.VerifyPublishGrant(pub, resp.GetGrant(), time.Now())
 		if err != nil {
 			t.Fatalf("%s: the grant does not verify with the coordinator's key: %v", how, err)
+		}
+		if _, err := meshproto.VerifyRelayGrant(pub, resp.GetGrant(), time.Now()); err == nil {
+			t.Fatal("publishing grant accepted for relay")
+		}
+		if left := time.Until(g.Expiry); left > core.PublishGrantTTL || left < core.PublishGrantTTL-time.Minute {
+			t.Fatal("publishing lifetime exceeds revocation bound")
 		}
 		if g.Node != laptop.key || g.Meshnet != 1 {
 			t.Fatalf("%s: grant is for node %s in meshnet %d, want the caller's", how, g.Node, g.Meshnet)

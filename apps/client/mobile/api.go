@@ -46,6 +46,8 @@ func (c *Core) routes() http.Handler {
 	mux.HandleFunc("POST /v1/orgs/switch", c.onPlatform(c.handleOrgSwitch, notOnSelfHosted))
 	mux.HandleFunc("GET /v1/mesh/nodes", c.onPlatform(c.proxyTo("/v1/mesh/nodes"), c.handleSelfHostedNodes))
 	mux.HandleFunc("GET /v1/mesh", c.handleMesh)
+	mux.HandleFunc("GET /v1/mesh/authority", c.handleGetMeshAuthority)
+	mux.HandleFunc("PUT /v1/mesh/authority", c.handlePutMeshAuthority)
 	mux.HandleFunc("GET /v1/device/public-key", c.onPlatform(c.handleDevicePublicKey, notOnSelfHosted))
 	mux.HandleFunc("GET /v1/netcheck", c.handleNetCheck)
 	mux.HandleFunc("GET /v1/mesh/replaceable", c.onPlatform(c.handleReplaceable, jsonBody(`{"items":[]}`)))
@@ -65,6 +67,14 @@ func (c *Core) routes() http.Handler {
 		mux.HandleFunc("POST /v1/remote/rdp/prepare", c.handleRDPPrepare)
 		mux.HandleFunc("POST /v1/remote/rdp/verify", c.handleRDPVerify)
 		mux.HandleFunc("POST /v1/remote/rdp/close", c.handleRDPClose)
+		mux.HandleFunc("GET /v1/remote/mac/targets", c.handleMacTargets)
+		mux.HandleFunc("POST /v1/remote/mac/prepare", c.handleMacPrepare)
+		mux.HandleFunc("POST /v1/remote/mac/verify", c.handleMacVerify)
+		mux.HandleFunc("POST /v1/remote/mac/close", c.handleMacClose)
+		mux.HandleFunc("GET /v1/remote/win-native/targets", c.handleWinTargets)
+		mux.HandleFunc("POST /v1/remote/win-native/prepare", c.handleWinPrepare)
+		mux.HandleFunc("POST /v1/remote/win-native/verify", c.handleMacVerify)
+		mux.HandleFunc("POST /v1/remote/win-native/close", c.handleMacClose)
 	}
 	if c.cfg.FileTransferV1 {
 		mux.HandleFunc("GET /v1/files", c.handleFiles)

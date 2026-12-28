@@ -105,7 +105,11 @@ const (
 	// CodeProxyPolicyRequired because nothing about the tunnel is wrong, and
 	// from CodeProxyDuplicate because retrying changes nothing.
 	CodeProxyAwaitingApproval = 3009
-	CodeQuotaTunnels          = 4001
+	// CodeAddressTaken: the domain or port belongs to another device of the
+	// self-hosted server, or waits for its administrator. Trying again later is
+	// right; nothing on this device changes the answer.
+	CodeAddressTaken = 3010
+	CodeQuotaTunnels = 4001
 	// CodeQuotaExceeded is the generic over-cap signal. Specific dim
 	// codes (tunnels, online_clients) ride in the MessageKey instead so
 	// the wire stays open to adding new dimensions without a code
@@ -149,6 +153,11 @@ func publicErrorText(code int, text string) string {
 
 // FeaturePlatformDeviceProof negotiates a bearer token with device-key proof.
 const FeaturePlatformDeviceProof = "platform-device-proof"
+
+// FeatureServerClose says that the client takes CLOSE_PROXY from the edge: one
+// of its proxies is gone, the others stay. An edge that has to end one proxy of
+// a client that does not say so ends the session.
+const FeatureServerClose = "server-close-proxy"
 
 // ---- 0x01 HELLO --------------------------------------------------------
 

@@ -1,0 +1,13 @@
+{
+  "generation": 1,
+  "codec": "hevc",
+  "codec_id": 2,
+  "profile": "main",
+  "width": 2560,
+  "height": 1440,
+  "fps": 60,
+  "bitrate": 5000000,
+  "bit_depth": 8,
+  "chroma": "420",
+  "low_latency": true
+}

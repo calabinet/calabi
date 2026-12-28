@@ -17,7 +17,7 @@ import (
 
 // The coordinator this edge belongs to.
 // Its public key is how a standalone edge accepts anyone: devices present
-// the grant the coordinator signed, for tunnels and relay alike.
+// distinct publishing and relay credentials.
 
 // coordKeyWaitLog is how often loadCoordPubKey says it is still waiting.
 const coordKeyWaitLog = 30 * time.Second
@@ -73,14 +73,18 @@ func parseCoordPubKey(s string) (ed25519.PublicKey, error) {
 // coordGrants is session.GrantAuth for a standalone edge: the grant must carry
 // its coordinator's signature, be valid now, and be good for a self-hosted node.
 type coordGrants struct {
-	pub ed25519.PublicKey
+	pub      ed25519.PublicKey
+	registry *endpointRegistry // nil: the grants alone decide
+	// host is where visitors reach this edge's ports; a port is only a name
+	// together with it.
+	host string
 }
 
 func (g coordGrants) VerifyGrant(grant []byte, now time.Time) (meshproto.RelayGrant, error) {
 	if len(g.pub) != ed25519.PublicKeySize {
 		return meshproto.RelayGrant{}, errors.New("this edge has no coordinator key")
 	}
-	rg, err := meshproto.VerifyRelayGrant(g.pub, grant, now)
+	rg, err := meshproto.VerifyPublishGrant(g.pub, grant, now)
 	if err != nil {
 		return meshproto.RelayGrant{}, err
 	}

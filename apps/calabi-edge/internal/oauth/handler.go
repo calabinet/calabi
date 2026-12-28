@@ -39,6 +39,7 @@ var sharedClient = &http.Client{Timeout: 10 * time.Second}
 // callback / error response directly to w. Returns Allow when the visitor
 // already has a valid session and the request should be proxied upstream.
 func (c *Config) Handle(w io.Writer, ri RequestInfo, now time.Time) Result {
+	c = c.forHost(ri.Host)
 	path, query := splitPathQuery(ri.Path)
 	scheme := "http"
 	if ri.HTTPS {

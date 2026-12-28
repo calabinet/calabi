@@ -89,12 +89,12 @@ func (c *Coordinator) EndpointSettings(ctx context.Context) (EndpointSettings, e
 	if err != nil {
 		return def, fmt.Errorf("core: read endpoint settings: %w", err)
 	}
-	if !ok || raw == "" {
+	if !ok {
 		return def, nil
 	}
 	var out EndpointSettings
 	if err := json.Unmarshal([]byte(raw), &out); err != nil {
-		return def, nil
+		return def, fmt.Errorf("invalid endpoint settings: %w", err)
 	}
 	return normalizeEndpointSettings(out), nil
 }
@@ -112,6 +112,7 @@ func (c *Coordinator) SaveEndpointSettings(ctx context.Context, in EndpointSetti
 	if err := c.PlatformSettings.SetSetting(ctx, SettingSelfHostEndpointSettings, string(raw)); err != nil {
 		return EndpointSettings{}, fmt.Errorf("core: store endpoint settings: %w", err)
 	}
+	c.EndpointChanges.Notify()
 	return norm, nil
 }
 
@@ -140,17 +141,26 @@ func (c *Coordinator) SetNodeEndpointsEnabled(ctx context.Context, t MeshnetID, 
 // EndpointsAllowedFor reports whether nodeID is currently permitted to acquire
 // an Edge grant for serving endpoints.
 func (c *Coordinator) EndpointsAllowedFor(ctx context.Context, nodeID int64) (bool, string) {
-	set, err := c.EndpointSettings(ctx)
+	refused, err := c.EndpointRefusal(ctx, nodeID)
 	if err != nil {
-		return true, ""
+		return false, "endpoint settings unavailable"
 	}
-	if !set.Enabled {
-		return false, "endpoints are disabled by administrator"
+	return refused == "", refused
+}
+
+// EndpointRefusal is why nodeID may not serve endpoints, "" when it may. An
+// error means the settings could not be read — nobody decided anything.
+func (c *Coordinator) EndpointRefusal(ctx context.Context, nodeID int64) (string, error) {
+	set, err := c.EndpointSettings(ctx)
+	switch {
+	case err != nil:
+		return "", err
+	case !set.Enabled:
+		return "endpoints are disabled by administrator", nil
+	case slices.Contains(set.DisabledNodeIDs, nodeID):
+		return "endpoints are disabled for this device", nil
 	}
-	if slices.Contains(set.DisabledNodeIDs, nodeID) {
-		return false, "endpoints are disabled for this device"
-	}
-	return true, ""
+	return "", nil
 }
 
 // Platform-wide operational values an operator sets from the admin console, as

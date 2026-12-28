@@ -1,0 +1,45 @@
+{
+  "version": 2,
+  "frame_versions": [1, 2],
+  "preference": "auto",
+  "decoders": [
+    {
+      "codec": "hevc",
+      "profiles": ["main"],
+      "bit_depths": [8],
+      "chroma": ["420"],
+      "acceleration": "hardware",
+      "low_latency": true,
+      "modes": [
+        {"width": 3840, "height": 2160, "fps": 30},
+        {"width": 2560, "height": 1440, "fps": 60},
+        {"width": 1920, "height": 1080, "fps": 120}
+      ]
+    },
+    {
+      "codec": "h264",
+      "profiles": ["main", "high"],
+      "bit_depths": [8],
+      "chroma": ["420"],
+      "acceleration": "hardware",
+      "low_latency": true,
+      "modes": [
+        {"width": 3840, "height": 2160, "fps": 30},
+        {"width": 2560, "height": 1440, "fps": 60},
+        {"width": 1920, "height": 1080, "fps": 120}
+      ]
+    },
+    {
+      "codec": "av1",
+      "profiles": ["main"],
+      "bit_depths": [8],
+      "chroma": ["420"],
+      "acceleration": "hardware",
+      "low_latency": true,
+      "modes": [
+        {"width": 3840, "height": 2160, "fps": 30},
+        {"width": 1920, "height": 1080, "fps": 60}
+      ]
+    }
+  ]
+}

@@ -188,6 +188,11 @@
     "viewSourceRecords": "View related sent records",
     "sourceInUseTitle": "File is still used by a task",
     "removeSourceConfirm": "Remove this file from the files to send? Your original file will be kept.",
+    "removeSelected": "Remove selected ({{count}})",
+    "removeSelectedConfirm": "Remove {{count}} selected local records or cached files? Files saved elsewhere are retained.",
+    "removeSourcesConfirm": "Remove {{count}} selected files from the files to send? Your original files will be kept.",
+    "removeSourcesPartialConfirm": "Remove {{count}} files from the files to send? {{inUse}} other selected files are still used by sending tasks and will be kept. Your original files will be kept.",
+    "removePartialFailed": "Removed {{removed}} items; {{failed}} failed.",
     "receivingRestoreError": "Reception could not be restored. Check the diagnostic log and try again.",
     "service": {
       "entryHint": "Pair this browser to manage files. Daemon console access does not grant file permissions.",
@@ -478,9 +483,9 @@
     "onThisMachine": "{{count}} on this client",
     "localInfo": "Local info",
     "clientVersion": "Client version",
-    "edgeNode": "Edge node",
+    "edgeNode": "Endpoint node",
     "edgeSelf": "self-hosted",
-    "edgeSelfTip": "This endpoint currently routes through your org's self-hosted edge node (where switching the data node to \"self-hosted\" moves it).",
+    "edgeSelfTip": "This endpoint currently routes through your org's self-hosted endpoint node (where switching the data node to \"self-hosted\" moves it).",
     "relayNode": "Relay node",
     "relaySelf": "self-hosted",
     "relaySelfTip": "Currently homed on your org's self-hosted relay (where switching the data node to \"self-hosted\" moves it).",
@@ -973,7 +978,7 @@
     "wrongSecret": "That secret didn't match.",
     "throttled": "Too many attempts. Try again in {{seconds}} seconds.",
     "failed": "Couldn't unlock the console. Try again.",
-    "where": "The daemon prints this secret in its log at startup when the console listens beyond its own machine (for a container: docker logs). It's also saved in the file console-secret in the daemon's data directory, and you can choose your own with CALABI_STATUS_SECRET.",
+    "where": "Read the generated unlock secret from console-secret in the daemon’s data directory. You can set your own with CALABI_STATUS_SECRET.",
     "unavailable": "This console only accepts connections from its own machine. Open it there, or give the daemon an unlock secret (CALABI_STATUS_SECRET) to allow remote access."
   },
   "logs": {

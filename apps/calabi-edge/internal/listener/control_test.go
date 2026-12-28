@@ -128,3 +128,10 @@ func TestControlDoesNotWarnAboutAPeerThatOnlyLooks(t *testing.T) {
 		t.Fatalf("counted as a failed handshake: %v", obs.failures)
 	}
 }
+
+func (noGrants) CheckEndpoint(context.Context, meshproto.EndpointCheck) error { return nil }
+
+func (noGrants) NamesEnforced() bool                                            { return false }
+func (noGrants) RecheckEndpoint(context.Context, meshproto.EndpointCheck) error { return nil }
+
+func (noGrants) EndpointUpdates() <-chan struct{} { return nil }

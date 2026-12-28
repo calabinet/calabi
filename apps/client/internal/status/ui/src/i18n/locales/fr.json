@@ -183,6 +183,11 @@
     "viewSourceRecords": "Voir les envois associés",
     "sourceInUseTitle": "Fichier encore utilisé",
     "removeSourceConfirm": "Retirer ce fichier de la liste d’envoi ? L’original sera conservé.",
+    "removeSelected": "Supprimer la sélection ({{count}})",
+    "removeSelectedConfirm": "Supprimer les {{count}} éléments locaux ou fichiers en cache sélectionnés ? Les fichiers enregistrés ailleurs seront conservés.",
+    "removeSourcesConfirm": "Retirer les {{count}} fichiers sélectionnés de la liste d’envoi ? Les originaux seront conservés.",
+    "removeSourcesPartialConfirm": "Retirer {{count}} fichiers de la liste d’envoi ? {{inUse}} autres fichiers sélectionnés sont encore utilisés par des tâches d’envoi et seront conservés. Les originaux seront conservés.",
+    "removePartialFailed": "{{removed}} éléments supprimés ; {{failed}} échecs.",
     "receivingRestoreError": "Impossible de rétablir la réception. Consultez le journal de diagnostic, puis réessayez.",
     "service": {
       "entryHint": "Associez ce navigateur pour gérer les fichiers. L’accès à la console du service n’accorde aucun droit sur les fichiers.",
@@ -476,7 +481,7 @@
     "onThisMachine": "{{count}} sur ce client",
     "localInfo": "Infos locales",
     "clientVersion": "Version du client",
-    "edgeNode": "Nœud edge",
+    "edgeNode": "Nœud de point de terminaison",
     "justStarted": "Vient de démarrer",
     "notifReconnectingTitle": "Le daemon Calabi se reconnecte",
     "notifReconnectingBody": "La session avec le nœud edge a été interrompue ; reconnexion automatique.",
@@ -973,7 +978,7 @@
     "wrongSecret": "Ce secret ne correspond pas.",
     "throttled": "Trop de tentatives. Réessayez dans {{seconds}} secondes.",
     "failed": "Impossible de déverrouiller la console. Réessayez.",
-    "where": "Le daemon affiche ce secret dans son journal au démarrage lorsque la console écoute au-delà de sa propre machine (pour un conteneur : docker logs). Il est aussi enregistré dans le fichier console-secret du répertoire de données du daemon, et vous pouvez choisir le vôtre avec CALABI_STATUS_SECRET.",
+    "where": "Le secret de déverrouillage généré se trouve dans le fichier console-secret du répertoire de données du démon. Utilisez CALABI_STATUS_SECRET pour définir le vôtre.",
     "unavailable": "Cette console n'accepte que les accès depuis sa propre machine. Ouvrez-la sur celle-ci, ou donnez au daemon un secret de déverrouillage (CALABI_STATUS_SECRET) pour autoriser l'accès à distance."
   },
   "logs": {

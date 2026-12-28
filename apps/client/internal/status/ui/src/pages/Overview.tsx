@@ -19,6 +19,7 @@ import { api } from "../api/client";
 import type {
   AccountMe,
   CurrentUsage,
+  EdgeAffinity,
   EdgeList,
   Healthz,
   MeshStatus,
@@ -217,9 +218,27 @@ export default function Overview() {
   const onSelfHostedEdge = !!edges?.items?.some(
     (e) => e.owned && e.edge_node_id === snap?.edge_node_id,
   );
+  const hasLiveOwnEdge = !!edges?.items?.some((e) => e.owned);
+  const hasOwnEdge = (edges?.owned_total ?? 0) > 0 || hasLiveOwnEdge;
+  const { data: affinity } = useQuery<EdgeAffinity>({
+    queryKey: ["edge-affinity"],
+    queryFn: api.getEdgeAffinity,
+    enabled: !standalone && hasOwnEdge,
+    retry: false,
+  });
+  const preferPlatform = affinity?.prefer_platform ?? false;
   // The relay home is a SEPARATE axis: a node can sit on a self-hosted edge yet
   // still relay through a PLATFORM relay. This keys 中继 to the relay it's homed on.
   const relayIsSelfHosted = !!mesh?.derp_home?.startsWith("self-");
+  // While the mesh is still converging onto the user's chosen node class
+  // (e.g. initial netmap briefly points at a platform relay before homepick
+  // switches to the org's live self-hosted relay), hide the transient address
+  // and keep showing "connecting" so the user isn't misled.
+  const relaySwitching =
+    !standalone &&
+    hasLiveOwnEdge &&
+    !!mesh?.relay &&
+    (preferPlatform ? relayIsSelfHosted : !relayIsSelfHosted);
 
   // Two traffic categories per card (今日 / 本月): 隧道 (tunnel) + 中继 (relay).
   // 直连 (hole-punched direct) is intentionally NOT shown.
@@ -296,9 +315,10 @@ export default function Overview() {
   // Whether to show the per-category split under the big number. Only meaningful
   // once Connect is enabled; a pure-tunnel machine's number already IS the tunnel.
   const meshOn = !!mesh?.enabled;
-  // The 中继节点 field is showing an address (not 未启用 / 已暂停 / 连接中), so
-  // the tags that qualify that address have something to qualify.
-  const relayShown = meshOn && !mesh?.paused && !!mesh?.relay;
+  // The 中继节点 field is showing a settled address matching the user's choice
+  // (not 未启用 / 已暂停 / 连接中).
+  const relayShown =
+    meshOn && !mesh?.paused && !!mesh?.up && !!mesh?.relay && !relaySwitching;
 
   // notifications.
   useTransitionNotify(
@@ -713,13 +733,7 @@ export default function Overview() {
                     <Text type="secondary" style={{ fontSize: 12 }}>{t("overview.meshOff")}</Text>
                   ) : mesh?.paused ? (
                     <Text type="secondary" style={{ fontSize: 12 }}>{t("overview.meshPaused")}</Text>
-                  ) : !mesh?.relay ? (
-                    // Gate on the ADDRESS, not on `up`. `up` means the datapath is
-                    // carrying packets; the relay address is known earlier, as soon
-                    // as enrollment returns a netmap. Gating on `up` meant the panel
-                    // said "connecting" while it already held the answer — and the
-                    // calabi-edge row above, which reads a different and faster
-                    // source, showed its address the whole time.
+                  ) : !relayShown ? (
                     <Text type="secondary" style={{ fontSize: 12 }}>{t("overview.meshConnecting")}</Text>
                   ) : (
                     <code style={{ fontSize: 12 }}>{mesh.relay}</code>

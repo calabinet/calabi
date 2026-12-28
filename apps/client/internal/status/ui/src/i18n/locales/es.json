@@ -183,6 +183,11 @@
     "viewSourceRecords": "Ver los envíos asociados",
     "sourceInUseTitle": "El archivo sigue en uso",
     "removeSourceConfirm": "¿Quitar el archivo de la lista de envío? Se conservará el original.",
+    "removeSelected": "Eliminar selección ({{count}})",
+    "removeSelectedConfirm": "¿Eliminar los {{count}} registros locales o archivos en caché seleccionados? Se conservarán los archivos guardados en otro lugar.",
+    "removeSourcesConfirm": "¿Quitar los {{count}} archivos seleccionados de la lista de envío? Se conservarán los originales.",
+    "removeSourcesPartialConfirm": "¿Quitar {{count}} archivos de la lista de envío? Otros {{inUse}} archivos seleccionados siguen en uso por tareas de envío y se conservarán. Se conservarán los originales.",
+    "removePartialFailed": "Se eliminaron {{removed}} elementos; {{failed}} fallaron.",
     "receivingRestoreError": "No se pudo restablecer la recepción. Consulta el registro de diagnóstico y vuelve a intentarlo.",
     "service": {
       "entryHint": "Vincula este navegador para gestionar archivos. El acceso a la consola del servicio no concede permisos sobre los archivos.",
@@ -476,7 +481,7 @@
     "onThisMachine": "{{count}} en este cliente",
     "localInfo": "Información local",
     "clientVersion": "Versión del cliente",
-    "edgeNode": "Edge node",
+    "edgeNode": "Nodo de punto final",
     "justStarted": "Recién iniciado",
     "notifReconnectingTitle": "El daemon de Calabi se está reconectando",
     "notifReconnectingBody": "La sesión con el edge node se interrumpió; reconectando automáticamente.",
@@ -973,7 +978,7 @@
     "wrongSecret": "Ese secreto no coincide.",
     "throttled": "Demasiados intentos. Vuelve a intentarlo dentro de {{seconds}} segundos.",
     "failed": "No se pudo desbloquear la consola. Inténtalo de nuevo.",
-    "where": "El daemon muestra este secreto en su registro al arrancar cuando la consola escucha más allá de su propia máquina (en un contenedor: docker logs). También se guarda en el archivo console-secret del directorio de datos del daemon, y puedes elegir el tuyo con CALABI_STATUS_SECRET.",
+    "where": "La clave de desbloqueo generada se guarda en console-secret en el directorio de datos del daemon. Puedes definir la tuya con CALABI_STATUS_SECRET.",
     "unavailable": "Esta consola solo acepta accesos desde su propia máquina. Ábrela allí o asigna al daemon un secreto de desbloqueo (CALABI_STATUS_SECRET) para permitir el acceso remoto."
   },
   "logs": {

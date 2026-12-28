@@ -41,6 +41,10 @@ func registerRefusal(err error) (string, bool) {
 		return "this organization reviews the tunnels its members create, so this one is " +
 			"waiting for an admin to approve it. It has been saved — ask an admin to " +
 			"approve it in the console (Tunnels → Settings), then run this again.", true
+	case proto.CodeAddressTaken:
+		return "this address belongs to another device of your server, or its administrator " +
+			"has not decided yet whose it is. Ask the administrator to assign it to this " +
+			"device, or use another address.", true
 	case proto.CodeProxyPolicyRequired:
 		// The edge carries the control plane's own sentence, which names the rule
 		// that applied and the ways out — printed as it is. A fixed "requires

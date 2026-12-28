@@ -1,6 +1,7 @@
 package status
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -10,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/calabinet/calabi/apps/client/internal/logging"
 )
 
 const (
@@ -255,7 +258,7 @@ func TestConsoleGuard_SessionIsPerConsolePort(t *testing.T) {
 // What never carried authority stays reachable from anywhere.
 func TestConsoleGuard_NonAPIPathsUntouched(t *testing.T) {
 	h, _, reached := guardUnderTest(t, testSecret)
-	for _, p := range []string{"/", "/assets/index-abc.js", "/healthz", "/metrics"} {
+	for _, p := range []string{"/", "/assets/index-abc.js", "/healthz"} {
 		*reached = false
 		if rr := (consoleReq{path: p, peer: otherPeer, host: consoleHost}).do(h); !*reached {
 			t.Errorf("%s from another machine: status %d, want it served", p, rr.Code)
@@ -278,5 +281,56 @@ func TestConsoleGuard_LocalStateAndUnlock(t *testing.T) {
 	rr = consoleReq{path: consoleStatePath, peer: otherPeer, host: consoleHost}.do(h)
 	if jsonField(t, rr, "locked") != true || jsonField(t, rr, "unlock_available") != false {
 		t.Fatalf("remote state without a secret = %s", rr.Body)
+	}
+}
+
+func TestConsoleSensitiveRoutes(t *testing.T) {
+	for _, path := range []string{"/logs", "/logs/stream", "/metrics", "/tunnels"} {
+		h, _, reached := guardUnderTest(t, testSecret)
+		req := consoleReq{path: path, peer: otherPeer, host: consoleHost}
+		if rr := req.do(h); rr.Code != http.StatusUnauthorized || *reached {
+			t.Fatal(path, rr.Code)
+		}
+		req.cookie = sessionCookie(t, unlock(h, otherPeer, consoleHost, testSecret))
+		req.do(h)
+		if !*reached {
+			t.Fatal(path)
+		}
+	}
+}
+
+type revokeOnFlush struct {
+	*httptest.ResponseRecorder
+	revoke func()
+}
+
+func (w *revokeOnFlush) Flush() {
+	w.ResponseRecorder.Flush()
+	if w.revoke != nil {
+		w.revoke()
+		w.revoke = nil
+	}
+}
+
+func TestLogStreamStopsAfterSessionRevocation(t *testing.T) {
+	logging.Setup(logging.Options{DisableFile: true})
+	h, s, _ := guardUnderTest(t, testSecret)
+	cookie := sessionCookie(t, unlock(h, otherPeer, consoleHost, testSecret))
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	r := httptest.NewRequest("GET", "/logs/stream", nil).WithContext(ctx)
+	r.RemoteAddr = otherPeer
+	r.Host = consoleHost
+	r.AddCookie(cookie)
+	marker := "revocation-" + cookie.Value
+	w := &revokeOnFlush{httptest.NewRecorder(), func() {
+		s.lock.mu.Lock()
+		delete(s.lock.sessions, cookie.Value)
+		s.lock.mu.Unlock()
+		_, _ = logging.GetHub().Write([]byte(marker + "\n"))
+	}}
+	s.consoleGuard(http.HandlerFunc(s.handleLogsStream)).ServeHTTP(w, r)
+	if w.Code != 200 || ctx.Err() != nil || strings.Contains(w.Body.String(), marker) {
+		t.Fatal("SSE stream was not revoked")
 	}
 }

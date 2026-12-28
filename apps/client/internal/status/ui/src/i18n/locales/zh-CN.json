@@ -188,6 +188,11 @@
     "viewSourceRecords": "查看关联发送记录",
     "sourceInUseTitle": "文件仍有关联任务",
     "removeSourceConfirm": "从待发送列表中移除此文件？原文件不会被删除。",
+    "removeSelected": "移除所选 ({{count}})",
+    "removeSelectedConfirm": "移除选中的 {{count}} 条本机记录或缓存文件？已另存到其他位置的文件会保留。",
+    "removeSourcesConfirm": "从待发送列表中移除选中的 {{count}} 个文件？原文件不会被删除。",
+    "removeSourcesPartialConfirm": "从待发送列表中移除 {{count}} 个文件？另有 {{inUse}} 个文件仍被发送任务引用，将保留；原文件不会被删除。",
+    "removePartialFailed": "已移除 {{removed}} 项，另有 {{failed}} 项移除失败。",
     "receivingRestoreError": "暂未恢复文件接收，请查看诊断日志后重试。",
     "service": {
       "entryHint": "文件管理需要独立的浏览器授权，控制台登录不会直接授予文件访问权限。",
@@ -478,9 +483,9 @@
     "onThisMachine": "本客户端 {{count}} 条",
     "localInfo": "本机信息",
     "clientVersion": "客户端版本",
-    "edgeNode": "边缘节点",
+    "edgeNode": "端点节点",
     "edgeSelf": "自建",
-    "edgeSelfTip": "当前端点走你组织自建的边缘节点（数据节点切到「自建」时联动到此）。",
+    "edgeSelfTip": "当前端点走你组织自建的端点节点（数据节点切到「自建」时联动到此）。",
     "relayNode": "中继节点",
     "relaySelf": "自建",
     "relaySelfTip": "当前 home 在你组织自建的中继上（数据节点切到「自建」时联动到此）。",
@@ -973,7 +978,7 @@
     "wrongSecret": "口令不正确。",
     "throttled": "尝试次数过多，请 {{seconds}} 秒后再试。",
     "failed": "无法解锁控制台，请重试。",
-    "where": "控制台监听本机以外的地址时，daemon 会在启动日志里打印这个口令（容器请用 docker logs 查看）。它也保存在 daemon 数据目录下的 console-secret 文件中；也可以用 CALABI_STATUS_SECRET 自行指定。",
+    "where": "请在守护进程数据目录的 console-secret 文件中查看自动生成的解锁口令。也可以用 CALABI_STATUS_SECRET 自行设置。",
     "unavailable": "这个控制台只接受本机访问。请在那台机器上打开，或为 daemon 设置解锁口令（CALABI_STATUS_SECRET）以允许远程访问。"
   },
   "logs": {

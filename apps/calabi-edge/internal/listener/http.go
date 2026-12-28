@@ -15,7 +15,6 @@ import (
 
 	"github.com/calabinet/calabi/apps/calabi-edge/internal/accesslog"
 	"github.com/calabinet/calabi/apps/calabi-edge/internal/mesh"
-	"github.com/calabinet/calabi/apps/calabi-edge/internal/policy"
 	"github.com/calabinet/calabi/apps/calabi-edge/internal/ratelimit"
 	"github.com/calabinet/calabi/apps/calabi-edge/internal/router"
 	"github.com/calabinet/calabi/apps/calabi-edge/internal/session"
@@ -174,10 +173,15 @@ func (h *HTTP) handle(visitor net.Conn) {
 	// from the tunnel row's config_json at registration — NOT from the daemon
 	// — so a tampered client can't drop it. nil/empty policy (the common case)
 	// short-circuits via HasIPRules and adds no per-request cost.
-	var pol *policy.Policy
-	if p := sess.Proxy(target.ProxyID); p != nil {
-		pol = p.LoadPolicy()
+	proxy := sess.Proxy(target.ProxyID)
+	if proxy == nil {
+		// The route is there but the tunnel is not: it is being set up or torn
+		// down. Its policy is unknown, so it is not served.
+		writeVisitorError(visitor, head, 502, visitorerr.ErrNoTunnel)
+		h.observeRequest("no_tunnel")
+		return
 	}
+	pol := proxy.LoadPolicy()
 	if pol != nil {
 		if pol.HasIPRules() && !pol.AllowIPString(extractIP(visitor.RemoteAddr())) {
 			writeVisitorError(visitor, head, 403, visitorerr.ErrIPBlocked)
@@ -186,9 +190,8 @@ func (h *HTTP) handle(visitor net.Conn) {
 			return
 		}
 		// Basic auth: challenge if the request lacks valid credentials.
-		// Checked at connection establishment (request 1); the browser
-		// re-sends the header on every request, so the protected experience
-		// holds across the keep-alive connection.
+		// This is request 1; later ones on the connection go through
+		// visitorGate below.
 		if pol.HasBasicAuth() && !pol.CheckBasicAuth(headerValue(head, "Authorization")) {
 			write401(visitor, head, basicAuthRealm)
 			h.observeRequest("auth_required")
@@ -203,15 +206,18 @@ func (h *HTTP) handle(visitor net.Conn) {
 			return
 		}
 		// OAuth authentication: bounce unauthenticated visitors to the IdP, handle
-		// the callback, gate by allowed email/domain. Request-1 / cookie model
-		// (like Basic auth). Handled = the edge already wrote a redirect/error,
-		// so don't open the upstream.
-		if pol.HasOAuth() {
-			if pol.GateOAuth(visitor, path, host, false, headerValue(head, "Cookie"), time.Now()) {
-				h.observeRequest("oauth_redirect")
-				noteAccessAddr(sess, target.ProxyID, visitor.RemoteAddr(), accesslog.DeniedAuth)
-				return
-			}
+		// the callback, gate by allowed email/domain; refuse everybody when
+		// the login is required but not usable. A non-empty outcome = the edge
+		// already answered, so don't open the upstream.
+		if outcome := gateLogin(visitor, pol, head, path, host, false); outcome != "" {
+			h.observeRequest(outcome)
+			noteAccessAddr(sess, target.ProxyID, visitor.RemoteAddr(), accesslog.DeniedAuth)
+			return
+		}
+		if pol.RequiresVisitorAuth() && !framingIsClear(head) {
+			writeStatus(visitor, 400, "Bad Request")
+			h.observeRequest("bad_framing")
+			return
 		}
 	}
 
@@ -309,13 +315,28 @@ func (h *HTTP) handle(visitor net.Conn) {
 	// per-day cap. Transparent: bytes are forwarded verbatim; on cap-hit the
 	// reader surfaces an error that unwinds the copy and closes the conn.
 	reqCounter := newRequestCounter(head, sess.AllowHTTPReq)
-	vsrc := wrapHeadTransform(br, headXform, head)
+	// On a tunnel that asks visitors who they are, every later request on this
+	// connection is checked too, before any of it is forwarded. The policy is read
+	// again: the connection is registered by now, so an edit that turned
+	// authentication on either shows here or closes it (applyPolicyDelta).
+	from, to := io.Reader(br), io.Writer(visitor)
+	if proxy.LoadPolicy().RequiresVisitorAuth() {
+		gate := newVisitorGate(visitor, br, head, proxy, host, false, func(outcome string) {
+			h.observeRequest(outcome)
+			if isAuthDenial(outcome) {
+				noteAccessAddr(sess, target.ProxyID, visitor.RemoteAddr(), accesslog.DeniedAuth)
+			}
+		})
+		defer gate.close()
+		from, to = gate, gate.responses
+	}
+	vsrc := wrapHeadTransform(from, headXform, head)
 	go func() {
 		n, e := io.Copy(newBytesMeter(lim.Writer(stream), inC), reqCounter.wrap(vsrc))
 		errCh <- result{"visitor->stream", n, e}
 	}()
 	go func() {
-		n, e := io.Copy(newBytesMeter(lim.Writer(visitor), outC), stream)
+		n, e := io.Copy(newBytesMeter(lim.Writer(to), outC), stream)
 		errCh <- result{"stream->visitor", n, e}
 	}()
 	first := <-errCh
@@ -500,6 +521,8 @@ func statusText(code int) string {
 		return "Forbidden"
 	case 404:
 		return "Not Found"
+	case 421:
+		return "Misdirected Request"
 	case 500:
 		return "Internal Server Error"
 	case 502:

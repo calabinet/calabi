@@ -183,6 +183,11 @@
     "viewSourceRecords": "관련 전송 기록 보기",
     "sourceInUseTitle": "작업에서 파일을 사용 중입니다",
     "removeSourceConfirm": "보낼 파일 목록에서 제거할까요? 원본은 유지됩니다.",
+    "removeSelected": "선택 항목 제거 ({{count}})",
+    "removeSelectedConfirm": "선택한 {{count}}개의 로컬 기록 또는 캐시 파일을 제거할까요? 다른 위치에 저장한 파일은 유지됩니다.",
+    "removeSourcesConfirm": "선택한 {{count}}개의 파일을 보낼 파일 목록에서 제거할까요? 원본은 유지됩니다.",
+    "removeSourcesPartialConfirm": "{{count}}개의 파일을 보낼 파일 목록에서 제거할까요? 전송 작업에서 사용 중인 {{inUse}}개는 유지됩니다. 원본은 유지됩니다.",
+    "removePartialFailed": "{{removed}}개 항목을 제거했지만 {{failed}}개는 실패했습니다.",
     "receivingRestoreError": "수신을 복구하지 못했습니다. 진단 로그를 확인하고 다시 시도하세요.",
     "service": {
       "entryHint": "파일을 관리하려면 이 브라우저를 페어링하세요. 데몬 콘솔에 접근할 수 있어도 파일 권한은 별도입니다.",
@@ -476,7 +481,7 @@
     "onThisMachine": "이 클라이언트에 {{count}}개",
     "localInfo": "로컬 정보",
     "clientVersion": "클라이언트 버전",
-    "edgeNode": "엣지 노드",
+    "edgeNode": "엔드포인트 노드",
     "justStarted": "방금 시작됨",
     "notifReconnectingTitle": "Calabi daemon이 재연결 중입니다",
     "notifReconnectingBody": "엣지 노드와의 세션이 끊겼습니다. 자동으로 재연결 중입니다.",
@@ -973,7 +978,7 @@
     "wrongSecret": "비밀 키가 일치하지 않습니다.",
     "throttled": "시도 횟수가 너무 많습니다. {{seconds}}초 후에 다시 시도하세요.",
     "failed": "콘솔 잠금을 해제하지 못했습니다. 다시 시도하세요.",
-    "where": "콘솔이 자기 기기 밖에서 수신 대기하면 daemon이 시작할 때 이 비밀 키를 로그에 출력합니다(컨테이너는 docker logs). daemon 데이터 디렉터리의 console-secret 파일에도 저장되며, CALABI_STATUS_SECRET으로 직접 지정할 수도 있습니다.",
+    "where": "자동 생성된 잠금 해제 비밀 키는 데몬의 데이터 디렉터리에 있는 console-secret 파일에서 확인하세요. CALABI_STATUS_SECRET으로 직접 설정할 수도 있습니다.",
     "unavailable": "이 콘솔은 같은 기기에서의 접속만 허용합니다. 해당 기기에서 열거나, 원격 접속을 허용하려면 daemon에 잠금 해제 비밀 키(CALABI_STATUS_SECRET)를 설정하세요."
   },
   "logs": {

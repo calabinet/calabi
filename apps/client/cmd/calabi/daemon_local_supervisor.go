@@ -200,6 +200,20 @@ func (sv *localSupervisor) reconcile(sctx context.Context, logger *slog.Logger, 
 		planByID[p.id] = p
 	}
 
+	// 0) Drop what the edge ended by itself; step 2 asks for it again. Here and
+	// not where the edge's word arrives, so that it cannot overtake the
+	// registration it is about.
+	if closed := reg.takeClosed(); len(closed) > 0 {
+		for id, e := range reg.liveIDs() {
+			if reason, ok := closed[e.proxyID]; ok {
+				reg.removeID(id)
+				sv.markDead(id)
+				state.RemoveTunnel(e.proxyID)
+				logger.Warn("the edge ended a tunnel", "id", id, "name", planByID[id].tun.Name, "reason", reason)
+			}
+		}
+	}
+
 	// 1) Close tunnels that were removed or whose policy changed.
 	for id, e := range reg.liveIDs() {
 		p, ok := planByID[id]
@@ -246,6 +260,10 @@ func (sv *localSupervisor) reconcile(sctx context.Context, logger *slog.Logger, 
 		}
 		assigned, err := cli.RegisterTunnelLive(sctx, eff, 0)
 		if err != nil {
+			if !reg.firstRefusal(p.id, err.Error()) {
+				logger.Debug("tunnel still refused", "name", eff.Name, "type", p.kind, "err", err)
+				continue
+			}
 			// A refusal that is the organization answering, not a fault: say it
 			// as a sentence and at INFO. Logging "register tunnel failed" at
 			// ERROR for a tunnel that is simply queued sends whoever runs this

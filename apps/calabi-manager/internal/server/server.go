@@ -38,6 +38,9 @@ type CoordAPI interface {
 	RenameNode(ctx context.Context, nodeID int64, name string) (*coordclient.Node, error)
 	SetNodeTags(ctx context.Context, nodeID int64, tags []string) (*coordclient.Node, error)
 	DeleteNode(ctx context.Context, nodeID int64) error
+	RemoveNode(ctx context.Context, nodeID int64, releaseNames, revokeKey bool) error
+	ListEndpointNames(ctx context.Context) (coordclient.EndpointNames, error)
+	DecideEndpointName(ctx context.Context, in coordclient.EndpointNameAction) error
 	SetServiceApproved(ctx context.Context, serviceID int64, approved bool) (*coordclient.Service, error)
 	CreateService(ctx context.Context, req coordclient.CreateServiceRequest) (*coordclient.Service, error)
 	DeleteService(ctx context.Context, serviceID int64) error
@@ -117,6 +120,7 @@ func New(cfg Config) http.Handler {
 	mux.HandleFunc("GET /api/invites", h.handleListInvites)
 	mux.HandleFunc("GET /api/tunnels", h.handleListTunnels)
 	mux.HandleFunc("GET /api/traffic", h.handleTrafficUsage)
+	mux.HandleFunc("GET /api/endpoint-names", h.handleListEndpointNames)
 
 	// Self-hosted endpoint settings & cleanup
 	mux.HandleFunc("PUT /api/tunnels/settings", h.handleUpdateEndpointSettings)
@@ -124,6 +128,7 @@ func New(cfg Config) http.Handler {
 	mux.HandleFunc("POST /api/tunnels/device/disable", h.handleSetDeviceEndpointsEnabled(false))
 	mux.HandleFunc("POST /api/tunnels/delete", h.handleDeleteTunnel)
 	mux.HandleFunc("POST /api/tunnels/purge-offline", h.handlePurgeOfflineTunnels)
+	mux.HandleFunc("POST /api/endpoint-names", h.handleEndpointNameAction)
 
 	// Atomic single-route & host alias approvals
 	mux.HandleFunc("POST /api/routes/approve", h.handleSetRouteApproval(true))

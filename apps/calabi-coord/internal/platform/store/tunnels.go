@@ -83,7 +83,16 @@ func replaceTunnels(ctx context.Context, tx *ent.Tx, t core.MeshnetID, nodeID in
 }
 
 func (s *Store) ListTunnels(ctx context.Context, t core.MeshnetID) ([]core.Tunnel, error) {
-	rows, err := s.client.MeshTunnel.Query().Where(meshtunnel.MeshnetID(int64(t))).All(ctx)
+	return listTunnels(ctx, s.client.MeshTunnel.Query().Where(meshtunnel.MeshnetID(int64(t))))
+}
+
+// AllTunnels is every meshnet's reported tunnels.
+func (s *Store) AllTunnels(ctx context.Context) ([]core.Tunnel, error) {
+	return listTunnels(ctx, s.client.MeshTunnel.Query())
+}
+
+func listTunnels(ctx context.Context, q *ent.MeshTunnelQuery) ([]core.Tunnel, error) {
+	rows, err := q.All(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("coord store: list tunnels: %w", err)
 	}

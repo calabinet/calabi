@@ -26,6 +26,7 @@ import (
 	"github.com/calabinet/calabi/apps/calabi-edge/internal/platform/usage"
 	"github.com/calabinet/calabi/apps/calabi-edge/internal/policy"
 	"github.com/calabinet/calabi/apps/calabi-edge/internal/session"
+	proto "github.com/calabinet/calabi/pkg/protocol"
 )
 
 // tunnelIDIndex maps tunnel-svc row ids to local proxy ids so the
@@ -82,6 +83,9 @@ const portInUseReason = "port_in_use:"
 
 func (a *tunnelPersisterAdapter) OnProxyOpened(sess *session.Session, p *session.Proxy) (int64, error) {
 	orgID, wsID := tunnelstore.ParseTenant(sess.TenantID, sess.WorkspaceID)
+	// What the proxy opened with. A policy edit can land while the calls below
+	// are in flight; it is newer than their answer and must not be overwritten.
+	initial := p.LoadPolicy()
 
 	// NEW_PROXY carried claim_tunnel_id ⇒ the client is claiming
 	// a console-pre-created row, not creating a fresh one. Try Claim first;
@@ -102,7 +106,7 @@ func (a *tunnelPersisterAdapter) OnProxyOpened(sess *session.Session, p *session
 			if a.index != nil {
 				a.index.set(res.TunnelID, p.ID)
 			}
-			applyProxyPolicy(a.logger, a.tc, p, res.ConfigJSON)
+			applyProxyPolicy(a.logger, a.tc, sess, p, res.TunnelID, initial, res.ConfigJSON)
 			a.logger.Info("claimed pending tunnel",
 				"id", res.TunnelID, "proxy_id", p.ID, "type", string(p.Type))
 			return res.TunnelID, nil
@@ -272,7 +276,7 @@ func (a *tunnelPersisterAdapter) OnProxyOpened(sess *session.Session, p *session
 			"proxy_id", p.ID)
 		a.tc.Delete(context.Background(), p.ClaimTunnelID)
 	}
-	applyProxyPolicy(a.logger, a.tc, p, res.ConfigJSON)
+	applyProxyPolicy(a.logger, a.tc, sess, p, res.TunnelID, initial, res.ConfigJSON)
 	a.logger.Debug("persisted tunnel", "id", res.TunnelID, "proxy_id", p.ID)
 	return res.TunnelID, nil
 }
@@ -316,21 +320,35 @@ func persistRefusalKind(err error) error {
 // applyProxyPolicy parses the tunnel row's server-authoritative config_json
 // into the proxy's enforced security policy (IP allowlist, …). The blob comes
 // from tunnel-svc's response — never from the daemon — so a tampered client
-// can't strip its own restrictions. Best-effort + fail-open: a malformed blob
-// logs and leaves Policy nil (allow all) so a config glitch never blackholes a
-// tunnel. See apps/calabi-edge/internal/policy.
+// can't strip its own restrictions. A blob that cannot be read, or a login that
+// cannot be completed, installs a policy that refuses HTTP/HTTPS visitors; the
+// second kind is retried in the background. See apps/calabi-edge/internal/policy.
 //
 // Platform-only: a standalone edge applies client-supplied policy directly in
 // session/controlloop.go, not via this server-authoritative path.
-func applyProxyPolicy(logger *slog.Logger, secrets oauthSecretFetcher, p *session.Proxy, configJSON string) {
+//
+// tunnelID is passed rather than read from p: p.TunnelID is assigned only after
+// OnProxyOpened returns, and reading it here was how every org login came up
+// without its secret. initial is the policy p opened with; anything else found
+// there now came from a newer edit and stays.
+func applyProxyPolicy(logger *slog.Logger, secrets oauthSecretFetcher, sess *session.Session, p *session.Proxy,
+	tunnelID int64, initial *policy.Policy, configJSON string) {
 	pol, err := policy.Parse(configJSON)
 	if err != nil {
-		logger.Warn("parse tunnel security policy failed; serving without policy",
-			"proxy_id", p.ID, "domain", p.Domain, "err", err)
+		logger.Error("parse tunnel security policy failed; refusing HTTP/HTTPS visitors",
+			"proxy_id", p.ID, "tunnel_id", tunnelID, "domain", p.Domain, "err", err)
+		pol = policy.Unavailable()
+	}
+	resolveOAuthSecret(context.Background(), logger, secrets, p, tunnelID, pol)
+	if !p.SwapPolicy(initial, pol) {
+		logger.Info("tunnel security policy was edited while registering; keeping the newer one",
+			"proxy_id", p.ID, "tunnel_id", tunnelID)
 		return
 	}
-	resolveOAuthSecret(context.Background(), logger, secrets, p, pol)
-	p.SetPolicy(pol)
+	logUnusableLogin(logger, p, tunnelID, pol)
+	if pol.NeedsOAuthSecret() && secrets != nil && tunnelID != 0 {
+		go retryOAuthSecret(logger, secrets, sess, p, tunnelID, pol, configJSON)
+	}
 	if pol.HasIPRules() {
 		logger.Info("tunnel security policy applied",
 			"proxy_id", p.ID, "domain", p.Domain,
@@ -350,13 +368,12 @@ type oauthSecretFetcher interface {
 // plane — so a policy that names one arrives incomplete and has to be finished
 // here, on the edge that is actually serving the tunnel.
 //
-// FAILING HERE IS NOT NEUTRAL. A policy left unresolved has no OAuth gate at
-// all: the tunnel serves every visitor, and it looks exactly like a tunnel that
-// was never meant to have a login. So a failure is logged at ERROR and the
-// proxy keeps whatever policy it already had rather than being handed the
-// gateless one — an SSO tunnel that stops responding is a bad afternoon, an SSO
-// tunnel that silently stops asking who you are is a breach.
-func resolveOAuthSecret(ctx context.Context, logger *slog.Logger, secrets oauthSecretFetcher, p *session.Proxy, pol *policy.Policy) {
+// A policy left unresolved refuses HTTP/HTTPS visitors: an SSO tunnel that stops
+// responding is a bad afternoon, an SSO tunnel that silently stops asking who
+// you are is a breach. The caller installs it either way and starts
+// retryOAuthSecret, so a passing control-plane failure does not leave the tunnel
+// closed.
+func resolveOAuthSecret(ctx context.Context, logger *slog.Logger, secrets oauthSecretFetcher, p *session.Proxy, tunnelID int64, pol *policy.Policy) {
 	if !pol.NeedsOAuthSecret() {
 		return
 	}
@@ -367,25 +384,77 @@ func resolveOAuthSecret(ctx context.Context, logger *slog.Logger, secrets oauthS
 			return
 		}
 	}
-	if secrets == nil || p.TunnelID == 0 {
+	if secrets == nil || tunnelID == 0 {
 		logger.Error("tunnel references an org login policy but this edge cannot fetch its secret; "+
-			"serving WITHOUT the login",
-			"proxy_id", p.ID, "tunnel_id", p.TunnelID, "policy", pol.OAuthPolicyRef())
+			"refusing visitors",
+			"proxy_id", p.ID, "tunnel_id", tunnelID, "policy", pol.OAuthPolicyRef())
 		return
 	}
-	secret, err := secrets.OAuthSecret(ctx, p.TunnelID)
+	secret, err := secrets.OAuthSecret(ctx, tunnelID)
 	if err != nil {
-		logger.Error("fetching the org login secret failed; serving WITHOUT the login",
-			"proxy_id", p.ID, "tunnel_id", p.TunnelID, "policy", pol.OAuthPolicyRef(), "err", err)
+		logger.Error("fetching the org login secret failed; refusing visitors until it arrives",
+			"proxy_id", p.ID, "tunnel_id", tunnelID, "policy", pol.OAuthPolicyRef(), "err", err)
 		return
 	}
 	if err := pol.ResolveOAuthSecret(secret); err != nil {
-		logger.Error("the org login secret did not produce a usable config; serving WITHOUT the login",
-			"proxy_id", p.ID, "tunnel_id", p.TunnelID, "policy", pol.OAuthPolicyRef(), "err", err)
+		logger.Error("the org login secret did not produce a usable config; refusing visitors",
+			"proxy_id", p.ID, "tunnel_id", tunnelID, "policy", pol.OAuthPolicyRef(), "err", err)
 		return
 	}
 	logger.Info("org login policy resolved",
-		"proxy_id", p.ID, "tunnel_id", p.TunnelID, "policy", pol.OAuthPolicyRef())
+		"proxy_id", p.ID, "tunnel_id", tunnelID, "policy", pol.OAuthPolicyRef())
+}
+
+// How long retryOAuthSecret waits: doubling from the first to the second.
+// Variables only so a test need not wait for them.
+var (
+	oauthRetryFirst = 2 * time.Second
+	oauthRetryMax   = time.Minute
+)
+
+// retryOAuthSecret keeps asking for the secret of a login that was installed
+// without one, and completes it when the secret arrives. It ends when it
+// succeeds, when the proxy is gone, or when another policy has replaced waiting.
+func retryOAuthSecret(logger *slog.Logger, secrets oauthSecretFetcher, sess *session.Session, p *session.Proxy,
+	tunnelID int64, waiting *policy.Policy, configJSON string) {
+	for wait := oauthRetryFirst; ; wait = min(wait*2, oauthRetryMax) {
+		select {
+		case <-sess.Done():
+			return
+		case <-time.After(wait):
+		}
+		if sess.Proxy(p.ID) != p || p.LoadPolicy() != waiting {
+			return
+		}
+		secret, err := secrets.OAuthSecret(context.Background(), tunnelID)
+		if err != nil {
+			logger.Debug("org login secret still unavailable", "tunnel_id", tunnelID, "err", err)
+			continue
+		}
+		// A fresh parse: waiting is being read by listeners and is not modified.
+		next, err := policy.Parse(configJSON)
+		if err != nil {
+			return
+		}
+		if err := next.ResolveOAuthSecret(secret); err != nil {
+			logger.Debug("org login still not usable", "tunnel_id", tunnelID, "err", err)
+			continue
+		}
+		if p.SwapPolicy(waiting, next) {
+			logger.Info("org login policy resolved after a retry",
+				"proxy_id", p.ID, "tunnel_id", tunnelID, "policy", next.OAuthPolicyRef())
+		}
+		return
+	}
+}
+
+// logUnusableLogin says why a tunnel is answering 503, for the one cause
+// resolveOAuthSecret does not log: the login's own settings are wrong.
+func logUnusableLogin(logger *slog.Logger, p *session.Proxy, tunnelID int64, pol *policy.Policy) {
+	if pol.LoginUnavailable() && !pol.NeedsOAuthSecret() {
+		logger.Error("this tunnel's login settings are not usable; refusing HTTP/HTTPS visitors",
+			"proxy_id", p.ID, "tunnel_id", tunnelID, "domain", p.Domain)
+	}
 }
 
 func (a *tunnelPersisterAdapter) OnProxyClosed(sess *session.Session, p *session.Proxy, reason string) {
@@ -489,7 +558,8 @@ func (a *routeApplier) OnLocalDelta(d configclient.Delta) {
 // applyPolicyDelta hot-swaps a live proxy's security policy when its tunnel's
 // config_json changes. No-op (and safe) when the tunnel isn't currently served
 // by this edge — the proxy then picks up the policy at its next registration.
-// Best-effort + fail-open: a malformed blob keeps the current policy.
+// A malformed blob keeps the current policy; a login that cannot be completed
+// refuses visitors and is retried.
 func (a *routeApplier) applyPolicyDelta(d configclient.Delta) {
 	if a.manager == nil || a.index == nil {
 		return
@@ -524,16 +594,24 @@ func (a *routeApplier) applyPolicyDelta(d configclient.Delta) {
 		return
 	}
 	// A delta never carries the login secret — config_json does not have one to
-	// carry. Without this the hot-swap would replace a working SSO gate with a
-	// gateless policy every time somebody edited an unrelated field, and nothing
-	// would say so. resolveOAuthSecret reuses what the live policy holds.
-	resolveOAuthSecret(context.Background(), a.logger, a.secrets, p, pol)
-	if pol.NeedsOAuthSecret() {
-		a.logger.Error("hot policy update would drop this tunnel's login; keeping the current policy",
-			"tunnel_id", d.Route.ID, "policy", pol.OAuthPolicyRef())
-		return
-	}
+	// carry. resolveOAuthSecret reuses what the live policy holds, so an edit to
+	// an unrelated field keeps the login working. When the edit points at another
+	// login and its secret cannot be had, visitors are refused until it can:
+	// keeping the old policy would leave a tunnel open that was just told to ask.
+	tunnelID := int64(d.Route.ID)
+	resolveOAuthSecret(context.Background(), a.logger, a.secrets, p, tunnelID, pol)
+	previous := p.LoadPolicy()
 	p.SetPolicy(pol)
+	logUnusableLogin(a.logger, p, tunnelID, pol)
+	if pol.NeedsOAuthSecret() && a.secrets != nil {
+		go retryOAuthSecret(a.logger, a.secrets, target, p, tunnelID, pol, d.Route.ConfigJSON)
+	}
+	// Connections opened while the tunnel asked for nothing are not checked per
+	// request. Close them, so a login or password applies to everyone at once.
+	if (p.Type == proto.ProxyKindHTTP || p.Type == proto.ProxyKindHTTPS) &&
+		pol.RequiresVisitorAuth() && !previous.RequiresVisitorAuth() {
+		target.CloseProxyConns(proxyID)
+	}
 	// Cut any ESTABLISHED keep-alive connection the new policy now denies, so a
 	// fresh denylist entry takes effect immediately instead of only on the next
 	// new connection (a browser holds its connection open otherwise).

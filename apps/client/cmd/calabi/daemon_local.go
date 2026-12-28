@@ -506,6 +506,12 @@ func planTunnels(logger *slog.Logger, tcs []localTunnelConfig) []plannedTunnel {
 	return out
 }
 
+// How often a tunnel the edge refused is asked for again.
+var (
+	tunnelRetryFirst = 30 * time.Second
+	tunnelRetryMax   = 5 * time.Minute
+)
+
 // runLocalSession does one fetch → dial → handshake → reconcile-loop cycle.
 // The coordinator names the edge and its certificate and signs this device's
 // grant (read: over the live mesh session, or a view session with the mesh
@@ -545,6 +551,12 @@ func runLocalSession(ctx context.Context, logger *slog.Logger, sv *localSupervis
 	cli.AttachTracker(state)
 	cli.AttachInspector(insp) // powers /v1/inspect/* in the local console
 
+	reg := newLocalRegistry()
+	cli.OnServerClose(func(proxyID, reason string) {
+		reg.serverClosed(proxyID, reason)
+		sv.signalReconcile()
+	})
+
 	if err := cli.Handshake(ctx); err != nil {
 		mux.Close()
 		return false, fmt.Errorf("handshake: %w", err)
@@ -557,7 +569,6 @@ func runLocalSession(ctx context.Context, logger *slog.Logger, sv *localSupervis
 	defer scancel()
 	go keepGrantFresh(sctx, logger, cli, read, acc.Expiry)
 
-	reg := newLocalRegistry()
 	runErrCh := make(chan error, 1)
 	// Start Run FIRST so NEW_PROXY_RESP frames are routed to RegisterTunnelLive
 	// via the session's pending-response channel (a sequential pre-Run
@@ -575,8 +586,19 @@ func runLocalSession(ctx context.Context, logger *slog.Logger, sv *localSupervis
 		scancel()
 	}
 
+	// A tunnel the edge refused is asked for again: its address may have come
+	// free, or the server's administrator may have decided whose it is.
+	wait := tunnelRetryFirst
+	retry := time.NewTimer(wait)
+	defer retry.Stop()
 	for {
 		select {
+		case <-retry.C:
+			if reg.count() < len(sv.activePlan()) {
+				sv.reconcile(sctx, logger, cli, reg, state)
+				wait = min(2*wait, tunnelRetryMax)
+			}
+			retry.Reset(wait)
 		case runErr := <-runErrCh:
 			// "established" = the session was usable: it carried a live tunnel,
 			// or it was an intentionally-idle zero-tunnel session. Either way a
@@ -589,8 +611,11 @@ func runLocalSession(ctx context.Context, logger *slog.Logger, sv *localSupervis
 			}
 			return established, runErr
 		case <-sv.reconcileCh:
-			// A console write changed the plan — apply the diff live.
+			// A console write changed the plan, or the edge ended a tunnel —
+			// apply the diff live.
 			sv.reconcile(sctx, logger, cli, reg, state)
+			wait = tunnelRetryFirst
+			retry.Reset(wait)
 		}
 	}
 }
@@ -612,13 +637,42 @@ type localRegistry struct {
 	mu        sync.RWMutex
 	byProxyID map[string]session.Tunnel
 	byID      map[int64]liveEntry
+	closed    map[string]string // proxies the edge ended, and why
+	refused   map[int64]string  // what was last said about a tunnel that is not up
 }
 
 func newLocalRegistry() *localRegistry {
 	return &localRegistry{
 		byProxyID: make(map[string]session.Tunnel),
 		byID:      make(map[int64]liveEntry),
+		closed:    make(map[string]string),
+		refused:   make(map[int64]string),
 	}
+}
+
+func (r *localRegistry) serverClosed(proxyID, reason string) {
+	r.mu.Lock()
+	r.closed[proxyID] = reason
+	r.mu.Unlock()
+}
+
+// takeClosed returns the proxies the edge ended since the last call.
+func (r *localRegistry) takeClosed() map[string]string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := r.closed
+	r.closed = make(map[string]string)
+	return out
+}
+
+// firstRefusal notes why a tunnel is not up, and says whether that is news: a
+// refusal is retried for as long as it takes, and logged once.
+func (r *localRegistry) firstRefusal(id int64, why string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	was := r.refused[id]
+	r.refused[id] = why
+	return was != why
 }
 
 func (r *localRegistry) resolve(proxyID string) (session.Tunnel, bool) {
@@ -631,6 +685,7 @@ func (r *localRegistry) resolve(proxyID string) (session.Tunnel, bool) {
 func (r *localRegistry) set(id int64, proxyID, configJSON string, t session.Tunnel) {
 	r.mu.Lock()
 	r.byProxyID[proxyID] = t
+	delete(r.refused, id)
 	r.byID[id] = liveEntry{proxyID: proxyID, configJSON: configJSON, localAddr: t.LocalAddr}
 	r.mu.Unlock()
 }

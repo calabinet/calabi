@@ -112,7 +112,20 @@ type RelayGrant struct {
 	Meshnet int64
 	Scope   RelayScope
 	Expiry  time.Time
+	// DomainsRequired is set on publishing grants only: the coordinator enforces
+	// domain ownership, so an edge must not open a domain it could not confirm.
+	// It travels in the signed grant because a device cannot strip it there and
+	// an edge needs to keep no state to honour it.
+	DomainsRequired bool
 }
+
+// publishDomainsRequired is DomainsRequired on the wire: the top bit of the
+// scope byte of a publishing grant.
+const publishDomainsRequired = 0x80
+
+// A different signed discriminator prevents relay and publishing grants
+// from being accepted interchangeably, including by legacy relay parsers.
+var publishGrantMagic = [6]byte{'c', 'a', 'l', 'a', 'P', '1'}
 
 var relayGrantMagic = [6]byte{'c', 'a', 'l', 'a', 'G', '1'}
 
@@ -149,6 +162,16 @@ func relayGrantSignedBytes(g RelayGrant) []byte {
 
 // SignRelayGrant encodes and signs a grant with the coordinator's private key.
 func SignRelayGrant(priv ed25519.PrivateKey, g RelayGrant) ([]byte, error) {
+	return signGrant(priv, g, relayGrantMagic)
+}
+
+// SignPublishGrant issues a standalone endpoint credential, never a relay ticket.
+func SignPublishGrant(priv ed25519.PrivateKey, g RelayGrant) ([]byte, error) {
+	g.Scope = RelayScopeSelfHosted
+	return signGrant(priv, g, publishGrantMagic)
+}
+
+func signGrant(priv ed25519.PrivateKey, g RelayGrant, magic [6]byte) ([]byte, error) {
 	if len(priv) != ed25519.PrivateKeySize {
 		return nil, fmt.Errorf("meshproto: sign relay grant: bad key size %d", len(priv))
 	}
@@ -159,6 +182,10 @@ func SignRelayGrant(priv ed25519.PrivateKey, g RelayGrant) ([]byte, error) {
 		return nil, fmt.Errorf("meshproto: sign relay grant: node key not set")
 	}
 	signed := relayGrantSignedBytes(g)
+	copy(signed, magic[:])
+	if magic == publishGrantMagic && g.DomainsRequired {
+		signed[7+KeyLen+8] |= publishDomainsRequired
+	}
 	out := make([]byte, 0, RelayGrantLen)
 	out = append(out, signed...)
 	out = append(out, ed25519.Sign(priv, signed)...)
@@ -169,11 +196,18 @@ func SignRelayGrant(priv ed25519.PrivateKey, g RelayGrant) ([]byte, error) {
 // an access decision must use VerifyRelayGrant instead; this exists for logging
 // and for tests.
 func ParseRelayGrant(blob []byte) (RelayGrant, error) {
+	return parseGrant(blob, relayGrantMagic)
+}
+
+// ParsePublishGrant decodes metadata only. Use VerifyPublishGrant for authorization.
+func ParsePublishGrant(blob []byte) (RelayGrant, error) { return parseGrant(blob, publishGrantMagic) }
+
+func parseGrant(blob []byte, magic [6]byte) (RelayGrant, error) {
 	var g RelayGrant
 	if len(blob) != RelayGrantLen {
 		return g, fmt.Errorf("%w: length %d, want %d", ErrGrantMalformed, len(blob), RelayGrantLen)
 	}
-	if string(blob[0:6]) != string(relayGrantMagic[:]) {
+	if string(blob[0:6]) != string(magic[:]) {
 		return g, fmt.Errorf("%w: bad magic", ErrGrantMalformed)
 	}
 	if blob[6] != relayGrantVersion {
@@ -181,7 +215,12 @@ func ParseRelayGrant(blob []byte) (RelayGrant, error) {
 	}
 	copy(g.Node[:], blob[7:7+KeyLen])
 	g.Meshnet = int64(binary.BigEndian.Uint64(blob[7+KeyLen:]))
-	g.Scope = RelayScope(blob[7+KeyLen+8])
+	scope := blob[7+KeyLen+8]
+	if magic == publishGrantMagic {
+		g.DomainsRequired = scope&publishDomainsRequired != 0
+		scope &^= publishDomainsRequired
+	}
+	g.Scope = RelayScope(scope)
 	g.Expiry = time.Unix(int64(binary.BigEndian.Uint64(blob[7+KeyLen+9:])), 0).UTC()
 	return g, nil
 }
@@ -191,7 +230,26 @@ func ParseRelayGrant(blob []byte) (RelayGrant, error) {
 // caller knows which node is claiming it and what kind of relay it is, and both
 // checks are mandatory. See relay.Hub for the full sequence.
 func VerifyRelayGrant(pub ed25519.PublicKey, blob []byte, now time.Time) (RelayGrant, error) {
-	g, err := ParseRelayGrant(blob)
+	return verifyGrant(pub, blob, now, relayGrantMagic)
+}
+
+// VerifyPublishGrant requires a standalone publishing credential.
+func VerifyPublishGrant(pub ed25519.PublicKey, blob []byte, now time.Time) (RelayGrant, error) {
+	g, err := verifyGrant(pub, blob, now, publishGrantMagic)
+	if err != nil {
+		return RelayGrant{}, err
+	}
+	if g.Scope != RelayScopeSelfHosted || g.Node.IsZero() || g.Meshnet <= 0 {
+		return RelayGrant{}, ErrGrantMalformed
+	}
+	if !now.Before(g.Expiry) {
+		return RelayGrant{}, ErrGrantExpired
+	}
+	return g, nil
+}
+
+func verifyGrant(pub ed25519.PublicKey, blob []byte, now time.Time, magic [6]byte) (RelayGrant, error) {
+	g, err := parseGrant(blob, magic)
 	if err != nil {
 		return g, err
 	}

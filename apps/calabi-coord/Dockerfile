@@ -40,7 +40,9 @@ LABEL org.opencontainers.image.title="calabi-coord" \
 
 RUN apk add --no-cache ca-certificates tzdata && \
     addgroup -S calabi && adduser -S -G calabi calabi && \
-    mkdir -p /data /export && chown calabi:calabi /data /export
+    mkdir -p /data /export /registry && chown calabi:calabi /data /export && \
+    addgroup -S -g 49162 registry && addgroup calabi registry && \
+    chown calabi:registry /registry && chmod 2750 /registry
 
 ENV CALABI_COORD_DB_DSN=sqlite:/data/coord.db \
     CALABI_TZ=UTC

@@ -12,6 +12,13 @@ import (
 	proto "github.com/calabinet/calabi/pkg/protocol"
 )
 
+// ErrDomainReserved: a domain or port is not this device's to use.
+var ErrDomainReserved = errors.New("this address belongs to another device of the server, or waits for its administrator's decision")
+
+// autoNameTimeout bounds how long looking for a free name holds up a session's
+// control loop when the coordinator is slow or many are taken.
+const autoNameTimeout = 5 * time.Second
+
 // ProxyRegistrar abstracts the router + listener wiring so the session
 // package doesn't depend on net/listener internals.
 //
@@ -97,29 +104,39 @@ type ProxyPersister interface {
 //   - METRICS_REPORT  -> log only
 //   - anything else   -> log + ignore (forward-compat)
 func (s *Session) Loop(ctx context.Context, registrar ProxyRegistrar, domains DomainAllocator, ports PortAllocator, obs SessionObserver, persister ProxyPersister) {
+	// closeProxy undoes what handleNewProxy did, for a proxy its caller took
+	// (takeProxy).
+	closeProxy := func(p *Proxy, event, reason string) {
+		if p.Listener != nil {
+			_ = p.Listener.Close()
+		}
+		registrar.UnregisterByProxyID(p.ID)
+		if p.RemotePort != 0 && ports != nil {
+			ports.Release(p.RemotePort)
+		}
+		if obs != nil {
+			obs.OnProxyClosed(string(p.Type), event)
+		}
+		if persister != nil {
+			persister.OnProxyClosed(s, p, event)
+		}
+		if event != "session_end" { // which has a line of its own
+			s.logger.Info("proxy closed", "proxy_id", p.ID, "event", event, "reason", reason)
+		}
+	}
 	defer func() {
 		// Tear down all proxies belonging to this session when the loop
 		// exits. This keeps the router clean even after abrupt client drops.
 		for _, p := range s.Proxies() {
-			if p.Listener != nil {
-				_ = p.Listener.Close()
-			}
-			registrar.UnregisterByProxyID(p.ID)
-			if p.RemotePort != 0 && ports != nil {
-				ports.Release(p.RemotePort)
-			}
-			if obs != nil {
-				obs.OnProxyClosed(string(p.Type), "session_end")
-			}
-			if persister != nil {
-				persister.OnProxyClosed(s, p, "session_end")
+			if s.takeProxy(p.ID) != nil {
+				closeProxy(p, "session_end", "")
 			}
 		}
 		_ = s.Close()
 	}()
 	// A session that authenticated by a coordinator grant ends when the grant
 	// runs out unrenewed (grantauth.go).
-	go s.watchGrantExpiry(ctx)
+	go s.watchGrantExpiry(ctx, closeProxy)
 
 	for {
 		select {
@@ -157,7 +174,9 @@ func (s *Session) Loop(ctx context.Context, registrar ProxyRegistrar, domains Do
 			if err := proto.Unmarshal(f.Payload, &req); err != nil {
 				continue
 			}
-			s.handleCloseProxy(&req, registrar, ports, obs, persister)
+			if p := s.takeProxy(req.ProxyID); p != nil {
+				closeProxy(p, "client_close", req.Reason)
+			}
 
 		case proto.FrameConnAck:
 			var ack proto.ConnAck
@@ -221,9 +240,56 @@ func (s *Session) handleNewProxy(f proto.Frame, registrar ProxyRegistrar, domain
 		p.ProposedSecurityJSON = strings.TrimSpace(req.Options.SecurityConfigJSON)
 	}
 
+	// The policy is decided BEFORE any route is opened, so there is no moment at
+	// which a visitor can reach a protected tunnel that does not know yet that it
+	// is protected. With a control plane the real policy only arrives with the
+	// persister's answer; until then HTTP/HTTPS visitors are refused, and the
+	// persister replaces this placeholder on every successful path.
+	var clientPolicy *policy.Policy
+	if s.TrustClientPolicy && p.ProposedSecurityJSON != "" {
+		pol, err := policy.Parse(p.ProposedSecurityJSON)
+		if err != nil {
+			s.logger.Warn("standalone: refusing a proxy whose security policy cannot be read",
+				"proxy_id", p.ID, "err", err)
+			resp.Error = proto.NewError(proto.CodeMalformedPayload,
+				"calabi.err.proxy.security_config", "the security policy sent with this tunnel cannot be read")
+			_ = s.SendControl(proto.FrameNewProxyResp, resp)
+			return
+		}
+		if pol.LoginUnavailable() {
+			s.logger.Error("standalone: the login in the client's security policy is not usable; "+
+				"HTTP/HTTPS visitors will be refused", "proxy_id", p.ID)
+		}
+		clientPolicy = pol
+	}
+	if persister != nil && (req.Type == proto.ProxyKindHTTP || req.Type == proto.ProxyKindHTTPS) {
+		p.SetPolicy(policy.Unavailable())
+	} else {
+		p.SetPolicy(clientPolicy)
+	}
+
+	// Check explicit names once, before any public route or socket is installed.
+	// Auto-allocated names are checked inside the allocation loop below.
+	refuse := func(err error) {
+		resp.Error = proto.NewError(proto.CodeForbidden, "calabi.err.proxy.forbidden", err.Error())
+		if errors.Is(err, ErrDomainReserved) {
+			resp.Error = proto.NewError(proto.CodeAddressTaken, "calabi.err.proxy.address_taken", ErrDomainReserved.Error())
+		}
+		_ = s.SendControl(proto.FrameNewProxyResp, resp)
+	}
+	authorize := func(name string) bool {
+		if err := s.authorizeEndpoint(context.Background(), name, false); err != nil {
+			refuse(err)
+			return false
+		}
+		return true
+	}
+	autoCtx, cancelAuto := context.WithTimeout(context.Background(), autoNameTimeout)
+	defer cancelAuto()
 	switch req.Type {
 	case proto.ProxyKindHTTP, proto.ProxyKindHTTPS:
 		domain := req.Domain
+		p.AutoName = domain == ""
 		var regErr error
 		if domain == "" {
 			// Auto-allocate. The allocator's seq might be behind the
@@ -234,6 +300,15 @@ func (s *Session) handleNewProxy(f proto.Frame, registrar ProxyRegistrar, domain
 			const maxAlloc = 64
 			for attempt := 0; attempt < maxAlloc; attempt++ {
 				cand := domains.Allocate(req.Type)
+				if err := s.authorizeEndpoint(autoCtx, cand, true); err != nil {
+					regErr = err
+					if errors.Is(err, ErrDomainReserved) {
+						continue
+					}
+					// Not about this name: another would fare no better.
+					refuse(err)
+					return
+				}
 				if err := registrar.RegisterHTTP(cand, s, p.ID); err == nil {
 					domain = cand
 					regErr = nil
@@ -271,6 +346,9 @@ func (s *Session) handleNewProxy(f proto.Frame, registrar ProxyRegistrar, domain
 			// Explicit domain from client. Single attempt — we cannot
 			// silently substitute a different name when the client
 			// asked for one specifically.
+			if !authorize(domain) {
+				return
+			}
 			if err := registrar.RegisterHTTP(domain, s, p.ID); err != nil {
 				resp.Error = proto.NewError(proto.CodeProxyDuplicate,
 					"calabi.err.proxy.duplicate", err.Error())
@@ -291,6 +369,9 @@ func (s *Session) handleNewProxy(f proto.Frame, registrar ProxyRegistrar, domain
 				"calabi.err.proxy.sni_domain_required",
 				"sni proxy requires --domain")
 			_ = s.SendControl(proto.FrameNewProxyResp, resp)
+			return
+		}
+		if !authorize(req.Domain) {
 			return
 		}
 		p.Domain = req.Domain
@@ -316,8 +397,33 @@ func (s *Session) handleNewProxy(f proto.Frame, registrar ProxyRegistrar, domain
 	case proto.ProxyKindTCP, proto.ProxyKindUDP:
 		port := req.RemotePort
 		fromPool := false
-		if port == 0 {
+		if port != 0 {
+			if !authorize(portName(req.Type, port)) {
+				return
+			}
+		} else {
+			// A port kept for a device that is away is free to the pool, which
+			// hands the one last returned out first: hold on to those until one
+			// is found.
+			var kept []uint32
+			defer func() {
+				for _, k := range kept {
+					ports.Release(k)
+				}
+			}()
 			alloc, ok := ports.Allocate()
+			for ok {
+				err := s.authorizeEndpoint(autoCtx, portName(req.Type, alloc), true)
+				if err == nil {
+					break
+				}
+				kept = append(kept, alloc)
+				if !errors.Is(err, ErrDomainReserved) {
+					refuse(err)
+					return
+				}
+				alloc, ok = ports.Allocate()
+			}
 			if !ok {
 				// Port pool exhausted: refuse gracefully (the client gets a
 				// CodePortOutOfRange error frame). Log it so the WARN
@@ -332,6 +438,7 @@ func (s *Session) handleNewProxy(f proto.Frame, registrar ProxyRegistrar, domain
 			}
 			port = alloc
 			fromPool = true
+			p.AutoName = true
 		}
 		p.RemotePort = port
 
@@ -440,9 +547,8 @@ func (s *Session) handleNewProxy(f proto.Frame, registrar ProxyRegistrar, domain
 	// policy the client supplied in NEW_PROXY. Managed edges keep
 	// TrustClientPolicy=false and skip this entirely — there, security is
 	// server-authoritative (applied by the persister from the control plane's
-	// config_json), so a tampered client can't self-grant. Fail-open: a
-	// malformed blob logs and leaves the proxy unpolicied (never blackholes a
-	// tunnel).
+	// config_json), so a tampered client can't self-grant. The blob was
+	// parsed before the route was opened (a malformed one refuses the proxy).
 	//
 	// Either way the ANSWER goes back on the wire. This decision is the edge's
 	// alone — the client knows only what it declared locally — and until it was
@@ -452,10 +558,7 @@ func (s *Session) handleNewProxy(f proto.Frame, registrar ProxyRegistrar, domain
 	if req.Options != nil && strings.TrimSpace(req.Options.SecurityConfigJSON) != "" {
 		if s.TrustClientPolicy {
 			resp.ClientPolicy = proto.ClientPolicyApplied
-			if pol, err := policy.Parse(req.Options.SecurityConfigJSON); err != nil {
-				s.logger.Warn("standalone: ignoring malformed client security policy",
-					"proxy_id", p.ID, "err", err)
-			} else if pol != nil {
+			if pol := clientPolicy; pol != nil {
 				p.SetPolicy(pol)
 				s.logger.Info("standalone: applied client-supplied security policy",
 					"proxy_id", p.ID,
@@ -485,28 +588,4 @@ func (s *Session) handleNewProxy(f proto.Frame, registrar ProxyRegistrar, domain
 	}
 
 	_ = s.SendControl(proto.FrameNewProxyResp, resp)
-}
-
-func (s *Session) handleCloseProxy(req *proto.CloseProxyRequest, registrar ProxyRegistrar, ports PortAllocator, obs SessionObserver, persister ProxyPersister) {
-	p := s.Proxy(req.ProxyID)
-	if p == nil {
-		return
-	}
-	if p.Listener != nil {
-		_ = p.Listener.Close()
-	}
-	registrar.UnregisterByProxyID(p.ID)
-	if p.RemotePort != 0 && ports != nil {
-		ports.Release(p.RemotePort)
-	}
-	s.mu.Lock()
-	delete(s.proxies, p.ID)
-	s.mu.Unlock()
-	if obs != nil {
-		obs.OnProxyClosed(string(p.Type), "client_close")
-	}
-	if persister != nil {
-		persister.OnProxyClosed(s, p, "client_close")
-	}
-	s.logger.Info("proxy closed", "proxy_id", p.ID, "reason", req.Reason)
 }

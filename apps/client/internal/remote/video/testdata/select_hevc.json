@@ -1,0 +1,10 @@
+{
+  "codec": "hevc",
+  "profile": "main",
+  "min_generation": 1,
+  "fps": 60,
+  "bitrate": 5000000,
+  "max_edge": 2560,
+  "keyframe_seconds": 10,
+  "low_latency": true
+}

@@ -84,7 +84,7 @@ func TestCoordGrantsAcceptOnlyThisCoordinatorsGrants(t *testing.T) {
 	var node meshproto.NodeKey
 	node[0] = 1
 	grant := func(k ed25519.PrivateKey, scope meshproto.RelayScope, exp time.Time) []byte {
-		g, err := meshproto.SignRelayGrant(k, meshproto.RelayGrant{Node: node, Meshnet: 3, Scope: scope, Expiry: exp})
+		g, err := meshproto.SignPublishGrant(k, meshproto.RelayGrant{Node: node, Meshnet: 3, Scope: scope, Expiry: exp})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -92,9 +92,16 @@ func TestCoordGrantsAcceptOnlyThisCoordinatorsGrants(t *testing.T) {
 	}
 	g := coordGrants{pub: pub}
 	now := time.Now()
+	if rg, err := g.VerifyGrant(grant(priv, meshproto.RelayScopeSelfHosted, now.Add(time.Minute)), now); err != nil || rg.Node != node {
+		t.Fatal(err)
+	}
 	for _, scope := range []meshproto.RelayScope{meshproto.RelayScopeAll, meshproto.RelayScopeSelfHosted} {
-		if rg, err := g.VerifyGrant(grant(priv, scope, now.Add(time.Hour)), now); err != nil || rg.Node != node {
-			t.Errorf("scope %s refused: %v", scope, err)
+		relay, err := meshproto.SignRelayGrant(priv, meshproto.RelayGrant{Node: node, Meshnet: 3, Scope: scope, Expiry: now.Add(time.Hour)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = g.VerifyGrant(relay, now); err == nil {
+			t.Fatal("relay accepted for publishing")
 		}
 	}
 	if _, err := g.VerifyGrant(grant(otherPriv, meshproto.RelayScopeAll, now.Add(time.Hour)), now); err == nil {

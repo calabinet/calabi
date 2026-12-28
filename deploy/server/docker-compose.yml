@@ -51,23 +51,28 @@ services:
       # The public half of the key the coordinator signs grants with, for the
       # edge. The private half stays in /data (coord-grant.key).
       CALABI_COORD_GRANT_PUBKEY_FILE: /export/coord.pub
+      CALABI_COORD_EDGE_TOKEN_FILE: /registry/edge.token
       CALABI_TZ: ${CALABI_TZ:-UTC}
     volumes:
       # The device registry, the grant key and the coordinator's certificate.
       # Losing it means every device joins again.
       - coord-data:/data
       - coord-public:/export
+      - edge-registry:/registry
 
   edge:
+    depends_on: [coord]
     image: calabinet/calabi-edge:${CALABI_VERSION:-latest}
     restart: unless-stopped
     network_mode: host
     # Root, to bind 80 and 443, with every capability dropped except that one.
     user: "0:0"
+    group_add: ["49162"] # read the dedicated coordinator registry credential
     cap_drop: [ALL]
     cap_add: [NET_BIND_SERVICE]
     environment:
       CALABI_ENV: production
+      CALABI_EDGE_REGISTRY_TOKEN_FILE: /registry/edge.token
       TZ: ${CALABI_TZ:-UTC}
       CALABI_TZ: ${CALABI_TZ:-UTC}
     volumes:
@@ -76,6 +81,7 @@ services:
       - edge-state:/var/lib/calabi-edge
       # The coordinator's public key; the edge waits for it on first start.
       - coord-public:/coord:ro
+      - edge-registry:/registry:ro
     # The edge's settings, from .env: written to a file as the container starts
     # (the edge takes its settings from a file only), then the edge runs on it.
     # Plain shell rather than a compose `configs:` entry, so Docker Compose and
@@ -145,5 +151,6 @@ services:
 volumes:
   coord-data: {}
   coord-public: {}
+  edge-registry: {}
   edge-state: {}
   manager-data: {}

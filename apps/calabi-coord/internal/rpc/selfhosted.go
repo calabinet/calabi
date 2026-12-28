@@ -188,16 +188,21 @@ func (s *Server) GetEdgeAccess(ctx context.Context, req *meshpb.GetEdgeAccessReq
 	if !node.Approved {
 		return nil, status.Error(codes.FailedPrecondition, meshproto.AwaitingApproval)
 	}
-	if allowed, reason := s.coord.EndpointsAllowedFor(ctx, node.ID); !allowed {
-		return nil, status.Error(codes.PermissionDenied, reason)
+	if refused, err := s.coord.EndpointRefusal(ctx, node.ID); err != nil {
+		return nil, status.Error(codes.Unavailable, "endpoint settings unavailable")
+	} else if refused != "" {
+		return nil, status.Error(codes.PermissionDenied, refused)
 	}
-	edges, grant := s.coord.EdgeAccess(ctx, node)
+	edges, grant, err := s.coord.EdgeAccess(ctx, node)
+	if err != nil {
+		return nil, status.Error(codes.Unavailable, "endpoint access unavailable")
+	}
 	out := &meshpb.GetEdgeAccessResponse{Grant: grant}
 	for _, e := range edges {
 		out.Edges = append(out.Edges, &meshpb.EdgeInfo{Addr: e.Addr, Pin: e.Pin})
 	}
 	if len(grant) > 0 {
-		if g, err := meshproto.ParseRelayGrant(grant); err == nil {
+		if g, err := meshproto.ParsePublishGrant(grant); err == nil {
 			out.GrantExpiresUnix = g.Expiry.Unix()
 		}
 	}

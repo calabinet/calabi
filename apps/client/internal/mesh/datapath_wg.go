@@ -615,9 +615,16 @@ func (d *WGDatapath) applyPeerConfigLocked(cfg WGConfig) error {
 			sources = cfg.RDPOwners
 		}
 		guard := &remoteLoginFilter{local: cfg.OverlayAddr, rdp: rdp,
-			owners: make(map[netip.Addr]bool, len(sources)),
-			ports:  map[uint16]bool{standard: true},
-			grants: make(map[remoteLoginGrant]bool, len(cfg.RemoteLoginGrants)),
+			owners:     make(map[netip.Addr]bool, len(sources)),
+			sameOwners: make(map[netip.Addr]bool, len(cfg.SSHOwners)),
+			ports:      map[uint16]bool{standard: true},
+			grants:     make(map[remoteLoginGrant]bool, len(cfg.RemoteLoginGrants)),
+		}
+		if rdp {
+			guard.winRemotePort = meshproto.WinRemotePort
+			for _, ip := range cfg.SSHOwners {
+				guard.sameOwners[ip] = true
+			}
 		}
 		for _, ip := range sources {
 			guard.owners[ip] = true

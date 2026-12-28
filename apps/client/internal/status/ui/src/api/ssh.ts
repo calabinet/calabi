@@ -48,6 +48,9 @@ export type RdpStats = {
   native_rdp: boolean;
 };
 export type RemoteWorkspace = {
+  monitorScale?: number | null;
+  fullscreenPixels?: [number, number] | null;
+  closeRequested?: number | null;
   active: string | null;
   fullscreen: boolean;
   sessions: RemoteSession[];
@@ -57,6 +60,7 @@ export type RemoteWorkspace = {
   canMinimize?: boolean;
 };
 type WorkspaceRequest =
+  | { op: "finish_close"; generation: number }
   | { op: "snapshot" | "minimize" }
   | { op: "select" | "close" | "rdp_stats"; id: string }
   | { op: "rdp_input"; id: string; kind: number; a: number; b: number; delta: number }

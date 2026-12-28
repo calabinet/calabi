@@ -39,6 +39,7 @@ type handshakeEvent struct {
 }
 type desktopFileAgent struct {
 	shellPasteLive        atomic.Bool
+	macPaste              macPaste
 	shellPasteMarker      string // protected by opMu; display-only pending-request suppression
 	metadataRefresh       singleflight.Group
 	handshakeMu           sync.Mutex
@@ -85,6 +86,7 @@ type fileAction struct {
 	RDPAccount  string             `json:"rdp_account,omitempty"`
 	RDPName     string             `json:"rdp_name,omitempty"`
 	CopyRequest string             `json:"copy_request,omitempty"`
+	MacPaste    *macPasteAction    `json:"mac_paste,omitempty"`
 	Paths       []string           `json:"paths,omitempty"`
 	Assist      assistance.Command `json:"assist,omitempty"`
 	Owner       uint64             `json:"owner,omitempty"`
@@ -531,6 +533,9 @@ func (d *desktopFileAgent) handle(a fileAction) (any, error) {
 		}
 		return map[string]string{"reply": d.meshPasteRequest(fields, a.ID)}, nil
 	}
+	if a.Action == "mac_paste" {
+		return d.macPasteAction(a.MacPaste)
+	}
 
 	d.opMu.Lock()
 	defer d.opMu.Unlock()
@@ -553,6 +558,9 @@ func (d *desktopFileAgent) handle(a fileAction) (any, error) {
 	}
 	if (runtime.GOOS == "windows" || runtime.GOOS == "darwin") && (a.Action == "ssh_target" || a.Action == "ssh_history" || a.Action == "ssh_record" || a.Action == "ssh_preview") {
 		return d.sshAction(a)
+	}
+	if (runtime.GOOS == "windows" || runtime.GOOS == "darwin") && (a.Action == "mac_history" || a.Action == "mac_record" || a.Action == "mac_preview") {
+		return d.macAction(a)
 	}
 	if a.Action == "handshake_diagnostics" {
 		d.handshakeMu.Lock()
@@ -630,7 +638,12 @@ func (d *desktopFileAgent) handle(a fileAction) (any, error) {
 			state := d.identitySnapshot()
 			if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
 				view, _ := d.metadata()
-				state["ssh_targets"] = sshTargetKeys(view)
+				rdpTargets, delegatedRDP, sshTargets, macTargets, winNativeTargets := remoteLoginTargets(view)
+				state["rdp_targets"] = rdpTargets
+				state["rdp_delegated_targets"] = delegatedRDP
+				state["ssh_targets"] = sshTargets
+				state["mac_targets"] = macTargets
+				state["win_native_targets"] = winNativeTargets
 			}
 			state["unavailable_reason"] = err.Error()
 			state["service"] = d.managedSnapshot()
@@ -643,19 +656,11 @@ func (d *desktopFileAgent) handle(a fileAction) (any, error) {
 		d.stageMu.Lock()
 		preparing, preparationError := d.stageCancel != nil, d.stageError
 		d.stageMu.Unlock()
-		var rdpTargets, delegatedRDP, sshTargets []string
+		var rdpTargets, delegatedRDP, sshTargets, macTargets, winNativeTargets []string
 		if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
-			sshTargets = sshTargetKeys(v)
-			for _, m := range v.Members {
-				if m.CanRDPLogin() && m.IP != v.Overlay {
-					rdpTargets = append(rdpTargets, m.DeviceKey)
-					if !m.UnrestrictedRDPLogin() {
-						delegatedRDP = append(delegatedRDP, m.DeviceKey)
-					}
-				}
-			}
+			rdpTargets, delegatedRDP, sshTargets, macTargets, winNativeTargets = remoteLoginTargets(v)
 		}
-		return map[string]any{"rdp_paste_marker": d.shellPasteMarker, "rdp_targets": rdpTargets, "rdp_delegated_targets": delegatedRDP, "ssh_targets": sshTargets, "available": true, "assist_supported": runtime.GOOS == "windows", "assist_receiving": w.Agent.Assisting(), "preparing": preparing, "preparation_error": preparationError, "receiving": w.Agent.Receiving(), "peers": v.Peers, "received": w.Agent.List(), "jobs": w.Jobs(), "sources": w.Staged(), "identity": filetransfer.ReadIdentityStatus(d.dir), "service": d.managedSnapshot()}
+		return map[string]any{"rdp_paste_marker": d.shellPasteMarker, "rdp_targets": rdpTargets, "rdp_delegated_targets": delegatedRDP, "mac_targets": macTargets, "win_native_targets": winNativeTargets, "ssh_targets": sshTargets, "available": true, "assist_supported": runtime.GOOS == "windows", "assist_receiving": w.Agent.Assisting(), "preparing": preparing, "preparation_error": preparationError, "receiving": w.Agent.Receiving(), "peers": v.Peers, "received": w.Agent.List(), "jobs": w.Jobs(), "sources": w.Staged(), "identity": filetransfer.ReadIdentityStatus(d.dir), "service": d.managedSnapshot()}
 	}
 	switch a.Action {
 	case "assist":
@@ -1088,7 +1093,7 @@ func serveFileActions(input io.Reader, output io.Writer, handle func(fileAction)
 			_ = writer.Encode(map[string]any{"error": "invalid file action"})
 			continue
 		}
-		if len(scanner.Bytes()) > 16<<10 && action.Action != "rdp_preview" && action.Action != "ssh_preview" {
+		if len(scanner.Bytes()) > 16<<10 && action.Action != "rdp_preview" && action.Action != "ssh_preview" && action.Action != "mac_preview" && action.Action != "mac_paste" {
 			_ = writer.Encode(map[string]any{"error": "invalid file action"})
 			continue
 		}
@@ -1207,4 +1212,42 @@ func runFileConsole(ctx context.Context, handle func(fileAction) (any, error)) i
 		fmt.Println(string(body))
 	}
 	return 0
+}
+
+func remoteLoginTargets(v filecontrol.Snapshot) (rdpTargets, delegatedRDP, sshTargets, macTargets, winNativeTargets []string) {
+	sshTargets = sshTargetKeys(v)
+	macTargets = macTargetKeys(v)
+	winNativeTargets = winNativeTargetKeys(v)
+	for _, m := range v.Members {
+		if m.CanRDPLogin() && m.IP != v.Overlay {
+			rdpTargets = append(rdpTargets, m.DeviceKey)
+			if !m.UnrestrictedRDPLogin() {
+				delegatedRDP = append(delegatedRDP, m.DeviceKey)
+			}
+		}
+	}
+	return rdpTargets, delegatedRDP, sshTargets, macTargets, winNativeTargets
+}
+
+// macTargetKeys lists the user's own Macs (same account, macOS, not this device): the devices the
+// "remote login" entry opens the Mac remote control page for.
+// The Mac checks the same things again on its side.
+func macTargetKeys(v filecontrol.Snapshot) []string {
+	var keys []string
+	for _, m := range v.Members {
+		if m.SameOwner && m.OS == "darwin" && m.IP != v.Overlay {
+			keys = append(keys, m.DeviceKey)
+		}
+	}
+	return keys
+}
+
+func winNativeTargetKeys(v filecontrol.Snapshot) []string {
+	var keys []string
+	for _, m := range v.Members {
+		if m.SameOwner && m.OS == "windows" && m.IP != v.Overlay {
+			keys = append(keys, m.DeviceKey)
+		}
+	}
+	return keys
 }

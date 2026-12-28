@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	meshproto "github.com/calabinet/calabi/pkg/mesh-proto"
@@ -28,6 +29,8 @@ var ErrNodeSignedOut = errors.New("core: node signed out; enroll with an auth ke
 // seam with either self-hosted (in-memory/file) or platform (DB/tenant) stores and
 // is the SAME code the self-hosted coordinator ships.
 type Coordinator struct {
+	EndpointChanges meshproto.EndpointChanges
+	edgeAsked       atomic.Int64 // unix seconds an edge last asked about devices
 	// PlatformDeviceAllowed checks the live platform device access policy.
 	// It is unset for self-hosted deployments.
 	PlatformDeviceAllowed func(*Node) bool
@@ -270,6 +273,9 @@ func (c *Coordinator) register(ctx context.Context, in RegisterInput, changed *b
 	}
 	defer unlock()
 	defer c.Performance.Stages.Observe(RegisterHeld, time.Now())
+	if err := c.refuseRevokedKey(ctx, in.NodeKey); err != nil {
+		return nil, err
+	}
 
 	// Read the current device under the same organization gate before choosing
 	// a validation projection. Authentication and all persistent writes remain
@@ -948,6 +954,7 @@ func (c *Coordinator) DeleteNode(ctx context.Context, t MeshnetID, nodeID int64)
 	if err := c.Nodes.Delete(ctx, nodeID); err != nil {
 		return fmt.Errorf("core: delete node: %w", err)
 	}
+	c.EndpointChanges.Notify()
 	// Its tunnels are gone with it; the traffic they carried stays counted in
 	// the months it happened in.
 	if c.Tunnels != nil {
@@ -989,6 +996,9 @@ func (c *Coordinator) SetNodeApproved(ctx context.Context, t MeshnetID, nodeID i
 		return nil, fmt.Errorf("core: set approved: %w", err)
 	}
 	node.Approved = approved
+	if !approved {
+		c.EndpointChanges.Notify()
+	}
 	if c.Logger != nil {
 		c.Logger.Info("device approval changed", "node_id", nodeID, "meshnet", t, "approved", approved)
 	}
@@ -1530,5 +1540,6 @@ func (c *Coordinator) MeshnetNodes(ctx context.Context, t MeshnetID) ([]*Node, e
 // its record, address and seat, and may come back only by enrolling with an
 // auth key.
 func (c *Coordinator) SignOut(ctx context.Context, nodeID int64) error {
+	defer c.EndpointChanges.Notify()
 	return c.Nodes.SetSignedOut(ctx, nodeID, true)
 }

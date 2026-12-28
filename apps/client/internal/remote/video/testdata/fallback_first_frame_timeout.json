@@ -1,0 +1,6 @@
+{
+  "generation": 1,
+  "failed_codec": "hevc",
+  "reason": "first_frame_timeout",
+  "retryable": true
+}

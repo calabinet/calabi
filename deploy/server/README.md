@@ -62,15 +62,26 @@ device; its endpoints keep working.
 docker compose exec coord calabi-coord device list
 docker compose exec coord calabi-coord device disable 3    # the ID column
 docker compose exec coord calabi-coord device enable 3
-docker compose exec coord calabi-coord device delete 3
+docker compose exec coord calabi-coord device delete 3     # --release-addresses 3: and free its external addresses
+docker compose exec coord calabi-coord device revoke 3     # lost: its key never joins again
 docker compose exec coord calabi-coord device approve 3    # when the network requires approval
 docker compose exec coord calabi-coord route list
 docker compose exec coord calabi-coord route approve 3 192.168.1.0/24
 docker compose exec coord calabi-coord route revoke 3 192.168.1.0/24
 ```
 
-A disabled or deleted device leaves the mesh at once; its endpoints stop when the
-grant it holds runs out, within the hour.
+A disabled or deleted device leaves the mesh at once, and so do its endpoints; if
+the edge cannot ask the coordinator, they stop when the grant the device holds
+runs out, within 10 minutes.
+
+By default an approved device can take the domain or port of another one that is
+offline. To have every external address belong to one device, see
+[Whose address it is](https://github.com/calabinet/calabi/blob/main/docs/self-hosting.md#address-protection):
+
+```bash
+docker compose exec coord calabi-coord endpoint list
+docker compose exec coord calabi-coord endpoint enforce
+```
 
 ```bash
 docker compose exec coord calabi-coord authkey list
@@ -120,7 +131,10 @@ docker compose exec manager calabi-manager init-admin
 ## Keeping it
 
 - **Update:** `docker compose pull && docker compose up -d` (includes `manager` automatically when `COMPOSE_PROFILES=manager` is set in `.env`). Pin a release with
-  `CALABI_VERSION` in `.env`.
+  `CALABI_VERSION` in `.env`. Coming from 2.14.0 or earlier, take the new
+  `docker-compose.yml` as well: with the old one everything keeps working, but a
+  device you disable or delete keeps its endpoints for up to 10 minutes instead of
+  losing them at once.
 - **Back up the `calabi_coord-data` volume.** It holds the device registry
   (`coord.db`), the key the coordinator signs grants with, and its certificate,
   whose fingerprint every device has pinned. Without it, every device joins

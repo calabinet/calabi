@@ -223,7 +223,7 @@ func TestOneShotSelfHostedRefusals(t *testing.T) {
 	}
 }
 
-// A grant lasts an hour; a session outlives it by handing the edge a renewed one
+// A session outlives its grant by handing the edge a renewed one
 // in time, and one that stops renewing is ended by the edge.
 func TestOneShotRenewsItsGrant(t *testing.T) {
 	isolateDataDir(t)
@@ -259,9 +259,9 @@ func TestGrantRenewalTiming(t *testing.T) {
 	for _, tc := range []struct {
 		left, renew, retry time.Duration
 	}{
-		{time.Hour, 40 * time.Minute, time.Minute},
-		{90 * time.Second, time.Minute, 45 * time.Second},
-		{3 * time.Second, 2 * time.Second, 1500 * time.Millisecond},
+		{10 * time.Minute, 5 * time.Minute, time.Minute},
+		{90 * time.Second, 45 * time.Second, 45 * time.Second},
+		{3 * time.Second, 1500 * time.Millisecond, 1500 * time.Millisecond},
 		{0, time.Second, time.Second},
 		{-time.Minute, time.Second, time.Second}, // handed out already expired: no spinning
 	} {
@@ -271,6 +271,28 @@ func TestGrantRenewalTiming(t *testing.T) {
 		}
 		if got := grantRetryDelay(now, exp); got != tc.retry {
 			t.Errorf("retry with %v left: %v, want %v", tc.left, got, tc.retry)
+		}
+	}
+}
+
+// A coordinator away for two minutes — whenever that starts, and even when
+// every attempt to reach it hangs for its full 20 seconds — costs no session.
+// The grant lasts 10 minutes (calabi-coord core.PublishGrantTTL).
+func TestGrantOutlastsATwoMinuteOutage(t *testing.T) {
+	const ttl, outage, hang = 10 * time.Minute, 2 * time.Minute, 20 * time.Second
+	start := time.Date(2026, 9, 18, 12, 0, 0, 0, time.UTC)
+	for off := time.Duration(0); off < ttl; off += time.Second {
+		down, up := start.Add(off), start.Add(off+outage)
+		now, expiry := start, start.Add(ttl)
+		now = now.Add(grantRenewDelay(now, expiry))
+		for !now.Before(down) && now.Before(up) {
+			if now = now.Add(hang); !now.Before(up) {
+				break // it came back while this attempt was waiting for it
+			}
+			now = now.Add(grantRetryDelay(now, expiry))
+		}
+		if left := expiry.Sub(now); left < 30*time.Second {
+			t.Fatalf("an outage starting %v in: renewed with %v left", off, left)
 		}
 	}
 }

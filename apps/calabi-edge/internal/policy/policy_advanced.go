@@ -42,6 +42,10 @@ type advanced struct {
 	// oauthCfg, when non-nil, gates HTTP/HTTPS visitors behind an identity
 	// provider login (Google / GitHub). nil = no OAuth authentication.
 	oauthCfg *oauth.Config
+	// loginInvalid marks a policy that asks for a login the edge cannot build
+	// (unknown provider, missing credentials, a block that does not decode).
+	// It is NOT "no login": see LoginUnavailable.
+	loginInvalid bool
 	// oauthRef is the ORG LOGIN POLICY this tunnel points at, when it points
 	// at one. Its client secret is deliberately not in config_json — it lives
 	// once, in the control plane — so a policy carrying a ref is INCOMPLETE
@@ -88,13 +92,17 @@ type rawAdvanced struct {
 }
 
 // parseAdvanced populates the advanced features from config_json and reports
-// whether any was actionable. Lenient: a JSON error (policy.go already
-// validated the blob) or an individually-invalid block yields a nil feature,
-// never an error.
+// whether any was actionable. Lenient about the rate limit and the header
+// rewrite: an invalid block yields a nil feature, never an error. NOT lenient
+// about the login: a blob that asks for one the edge cannot build is marked
+// unavailable, and the listeners refuse its visitors (LoginUnavailable).
 func (p *Policy) parseAdvanced(configJSON string) bool {
 	var raw rawAdvanced
 	if err := json.Unmarshal([]byte(configJSON), &raw); err != nil {
-		return false
+		// Some advanced block has the wrong shape, so none of them can be
+		// trusted — including the login, if there is one.
+		p.adv.loginInvalid = hasOAuthBlock(configJSON)
+		return p.adv.loginInvalid
 	}
 	p.adv.rateLimiter = buildRateLimiter(raw.Security.RateLimit.PerMinute)
 	p.adv.perIP = buildPerIPLimiter(raw.Security.RateLimit.PerIPPerMinute)
@@ -112,11 +120,31 @@ func (p *Policy) parseAdvanced(configJSON string) bool {
 			domains:  raw.Security.OAuth.AllowDomains,
 		}
 	} else {
-		p.adv.oauthCfg = parseOAuth(raw.Security.OAuth.Provider, raw.Security.OAuth.ClientID,
+		var ok bool
+		p.adv.oauthCfg, ok = parseOAuth(raw.Security.OAuth.Provider, raw.Security.OAuth.ClientID,
 			raw.Security.OAuth.ClientSecret, raw.Security.OAuth.AllowEmails, raw.Security.OAuth.AllowDomains)
+		p.adv.loginInvalid = !ok
 	}
 	return p.adv.rateLimiter != nil || p.adv.perIP != nil ||
-		p.adv.reqHeaders != nil || p.adv.oauthCfg != nil || p.adv.oauthPending != nil
+		p.adv.reqHeaders != nil || p.adv.oauthCfg != nil || p.LoginUnavailable()
+}
+
+// hasOAuthBlock reports whether config_json carries a non-empty oauth block,
+// without caring whether it decodes.
+func hasOAuthBlock(configJSON string) bool {
+	var raw struct {
+		Security struct {
+			OAuth json.RawMessage `json:"oauth"`
+		} `json:"security"`
+	}
+	if err := json.Unmarshal([]byte(configJSON), &raw); err != nil {
+		return true // cannot tell; assume it asked for one
+	}
+	switch strings.TrimSpace(string(raw.Security.OAuth)) {
+	case "", "null", "{}":
+		return false
+	}
+	return true
 }
 
 // ---- Rate limit ----------------------------------------------------------
@@ -404,18 +432,42 @@ func (p *Policy) RewriteRequestHead(head []byte) []byte {
 
 // ---- OAuth authentication ----------------------------------------------------
 
-// parseOAuth builds the OAuth authentication config, or nil when not configured.
-// An invalid config (bad provider / missing creds) fails OPEN to nil so a
-// glitch never bricks the tunnel — bff-console validates at the write path.
-func parseOAuth(provider, clientID, clientSecret string, allowEmails, allowDomains []string) *oauth.Config {
+// parseOAuth builds the OAuth authentication config. No provider means no login
+// is configured: (nil, true). A provider the edge cannot use (unknown name,
+// missing credentials) is (nil, false) — a login was asked for and there is
+// none to offer, which must refuse visitors rather than let them in.
+func parseOAuth(provider, clientID, clientSecret string, allowEmails, allowDomains []string) (*oauth.Config, bool) {
 	if strings.TrimSpace(provider) == "" {
-		return nil
+		return nil, true
 	}
 	c, err := oauth.New(provider, clientID, clientSecret, allowEmails, allowDomains)
 	if err != nil {
-		return nil
+		return nil, false
 	}
-	return c
+	return c, true
+}
+
+// Unavailable is the policy of a tunnel whose real one is not known: not loaded
+// yet, or not readable. HTTP/HTTPS visitors are refused until it is replaced.
+func Unavailable() *Policy {
+	p := &Policy{}
+	p.adv.loginInvalid = true
+	return p
+}
+
+// LoginUnavailable reports that this tunnel must not be served to HTTP/HTTPS
+// visitors because a login is (or may be) required and cannot be performed: its
+// secret has not arrived, or its configuration is unusable. HasOAuth is false in
+// this state, so a listener that asked only that would serve everybody.
+func (p *Policy) LoginUnavailable() bool {
+	return p != nil && (p.adv.oauthPending != nil || p.adv.loginInvalid)
+}
+
+// RequiresVisitorAuth reports whether HTTP/HTTPS visitors have to prove who they
+// are (Basic auth or a login, working or not). Every request on such a tunnel is
+// checked, not only the first one on a connection.
+func (p *Policy) RequiresVisitorAuth() bool {
+	return p.HasBasicAuth() || p.HasOAuth() || p.LoginUnavailable()
 }
 
 // pendingOAuth is the non-secret half of a login that is waiting for its
@@ -437,10 +489,8 @@ func (p *Policy) OAuthPolicyRef() string {
 
 // NeedsOAuthSecret reports that this policy names a login it cannot yet perform.
 //
-// The caller MUST act on it. A policy in this state has no OAuth gate at all,
-// so treating it as "no login configured" serves the tunnel to everybody — the
-// failure is open, silent, and looks exactly like a tunnel that was never meant
-// to have a login.
+// A policy in this state refuses HTTP/HTTPS visitors (LoginUnavailable), so the
+// caller must go on trying to complete it or the tunnel stays closed.
 func (p *Policy) NeedsOAuthSecret() bool {
 	return p != nil && p.adv.oauthPending != nil
 }

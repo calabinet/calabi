@@ -138,6 +138,8 @@ func (d *desktopFileAgent) startShellPaste() {
 			reply := "error"
 			if len(fields) > 0 && strings.HasPrefix(fields[0], "mesh_") {
 				reply = d.meshPasteRequest(fields, "")
+			} else if len(fields) > 0 && strings.HasPrefix(fields[0], "mac_") {
+				reply = d.macPasteRequest(fields)
 			} else if len(fields) >= 2 && len(fields[1]) <= 256 {
 				func() {
 					d.opMu.Lock()

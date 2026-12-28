@@ -73,6 +73,57 @@
       moTypeUnknown: "未上报",
       eptabList: "端点列表",
       eptabSettings: "端点设置",
+      eptabNames: "地址归属",
+      epSubtitleNames: "查看每个外部地址（域名或端口）属于哪台设备，并决定有争议的地址归谁。",
+      nmEnforceTitle: "地址归属保护",
+      nmEnforceStarting: (by) => `正在生效：与协调器保持连接的边缘节点已经按新规则执行，包括已经在线的设备；联系不上的节点最迟 ${by} 起不再新开未确认归属的地址。`,
+      nmEnforceOn: "已生效：设备只能使用属于自己的外部地址，离线设备的地址不会被其他设备占用。",
+      nmEnforceOff: "未开启：任何已批准的设备都可以使用当前没人用的外部地址。下表是开启后的初始归属，可以先处理有冲突的地址。",
+      nmEnforceBtn: "开启保护",
+      nmStopBtn: "关闭保护",
+      nmConfirmAllBtn: "全部确认",
+      nmTableTitle: "外部地址",
+      nmTableSubtitle: (contested, pending, on) => `需要处理的冲突 ${contested} 个，待确认 ${pending} 个。${on ? "待确认的地址原设备可以继续使用，其他设备不能占用。" : ""}`,
+      nmEmpty: "还没有记录任何外部地址。",
+      nmUnsupported: "当前协调器不支持地址归属（需要升级协调器，并使用数据库保存数据）。",
+      thNmAddress: "外部地址",
+      thNmState: "状态",
+      thNmDevice: "设备",
+      thNmSince: "记录时间",
+      thNmAction: "操作",
+      nmStatePending: "待确认",
+      nmStateConfirmed: "已确认",
+      nmStateContested: "有冲突",
+      nmStateReserved: "已保留",
+      nmAuto: (at) => `自动分配，闲置到 ${at} 后释放`,
+      nmDeviceGone: (dev) => `${dev}（已删除）`,
+      nmNobody: "无",
+      nmConfirm: "确认",
+      nmReserve: "保留",
+      nmRelease: "释放",
+      nmAssignTo: "指派给…",
+      nmAskEnforceTitle: "开启地址归属保护",
+      nmAskEnforceBody: (contested, reserved) => `开启后，设备只能使用属于自己的外部地址。现有端点继续可用${reserved > 0 ? `，但「已保留」的 ${reserved} 个地址任何设备都不能使用` : ""}。${contested > 0 ? `有 ${contested} 个地址被多台设备上报过：正在使用的保持不变，在您决定归属前不能新开。` : ""}`,
+      nmAskStopTitle: "关闭地址归属保护",
+      nmAskStopBody: "关闭后，任何已批准的设备都可以使用当前没人用的外部地址，包括离线设备的地址。已有的归属记录会保留。",
+      nmAskAssignTitle: "指派外部地址",
+      nmAskAssignBody: (name, dev) => `「${name}」将只属于设备「${dev}」。其他设备如果正在使用，会立即下线这个端点。`,
+      nmAskReserveTitle: "保留外部地址",
+      nmAskReserveBody: (name) => `任何设备都不能使用「${name}」，正在使用的端点会立即下线。`,
+      nmAskReleaseTitle: "释放外部地址",
+      nmAskReleaseBody: (name) => `将清除「${name}」的归属，下一个申请的设备会得到它。要交给指定设备，请用「指派给…」。`,
+      nmDone: (name) => `已更新「${name}」的归属`,
+      nmEnforcedToast: "地址归属保护正在生效",
+      nmStoppedToast: "已关闭地址归属保护",
+      nmConfirmedToast: "已确认所有待确认的地址",
+      errNameChanged: "这个地址的归属刚刚变了，列表已刷新，请重新操作。",
+      errNoEdgeAsks: "没有边缘节点在向协调器核对设备，现在开启会让新端点都无法使用。请先在协调器设置 CALABI_COORD_EDGE_TOKEN_FILE，并在每个边缘节点设置 CALABI_EDGE_REGISTRY_TOKEN_FILE。",
+      deleteReleaseLabel: "同时释放它的外部地址",
+      deleteReleaseDesc: "不勾选时，域名和端口仍归它，用同一把密钥重新加入后可以取回；开启「地址归属保护」后，其他设备不能占用。",
+      revokeKeyAction: "吊销密钥",
+      confirmRevokeKeyTitle: "吊销密钥并删除设备",
+      confirmRevokeKeyBody: (dev) => `用于设备「${dev}」遗失或不再可信的情况：设备会被删除，它的密钥永远不能再加入，此操作无法撤销。它的外部地址会列入「地址归属」，等您决定归谁。如果设备上还留有可重复使用的邀请，请到「邀请」页一并吊销，否则对方可以作为新设备加入。`,
+      toastKeyRevoked: (dev) => `已删除设备「${dev}」并吊销它的密钥`,
       meshTitle: "组网管理",
       meshSubtitle: "管理自建组网内的子网与出口路由、服务声明与审批策略（自建组网默认全互通）。",
       meshDevicesShortcut: "查看设备",
@@ -123,7 +174,7 @@
       epSubtitleList: "查看已入网设备通过自建 Edge 发布并上报的反向隧道（HTTP / HTTPS / TCP / UDP / SNI）。",
       epSubtitleSettings: "控制全网及各设备的端点发布授权与单设备上报上限。",
       epGuideBtn: "如何发布端点",
-      epDisabledBanner: "当前已关闭「允许设备发布端点」总开关：新设备或重连设备将无法获取 Edge 授权，既有会话将在当前授权周期（最长 1 小时）内失效。",
+      epDisabledBanner: "当前已关闭「允许设备发布端点」总开关：新设备或重连设备将无法获取 Edge 授权，既有端点随即停止（边缘节点未与协调器核对设备时，最长 10 分钟）。",
       epNoEdgeBanner: "当前协调器未配置 Edge 接入地址（CALABI_COORD_EDGE_ADDR），设备可正常加入组网，但暂无法发布公网端点。",
       epFilterAll: "全部状态",
       epFilterOnline: "在线",
@@ -191,7 +242,7 @@
       epGuideStep2Title: "2. 在已入网设备上启动端点",
       epGuideStep2Desc: "通过命令行、桌面端本地控制台（http://127.0.0.1:7400）或 OpenWrt LuCI（服务 → Calabi）发布即可：",
       epGuideStep3Title: "3. 权限控制与回收",
-      epGuideStep3Desc: "可在「端点 → 端点设置」中全局暂停或按单台设备禁止端点发布，也可在「设备」页停用或删除设备；既有授权将在当前周期内失效。",
+      epGuideStep3Desc: "可在「端点 → 端点设置」中全局暂停或按单台设备禁止端点发布，也可在「设备」页停用或删除设备；既有端点随即停止（边缘节点未与协调器核对设备时，最长 10 分钟）。",
       epGuideClose: "知道了",
       toastEpSettingsSaved: "端点设置已保存",
       toastEpDevPermUpdated: (dev) => `已更新设备「${dev}」的端点权限`,
@@ -313,7 +364,7 @@
       editTagsBody: (dev) => `用逗号分隔多个标签（例如 tag:router, tag:office），留空则清空标签。`,
       editTagsLabel: "设备标签",
       confirmDeleteDeviceTitle: "确认永久删除设备",
-      confirmDeleteDeviceBody: (dev) => `删除设备「${dev}」会释放其组网地址并清除关联服务与端点登记。已签发的 Edge 凭证在到期前仍可能有效。`,
+      confirmDeleteDeviceBody: (dev) => `删除设备「${dev}」会释放其组网地址并清除关联的服务，它的端点随即停止。它需要邀请才能重新加入。`,
       svcCreateTitle: "管理员添加服务",
       svcCreateSubtitle: "由管理员直接录入的服务自动处于「已确认」状态，设备无法覆盖或篡改。",
       svcNodeLabel: "所属设备",
@@ -534,6 +585,57 @@
       moTypeUnknown: "Not reported",
       eptabList: "List",
       eptabSettings: "Settings",
+      eptabNames: "Addresses",
+      epSubtitleNames: "See which device each external address (domain or port) belongs to, and decide the ones in question.",
+      nmEnforceTitle: "Address protection",
+      nmEnforceStarting: (by) => `Taking effect: edges connected to the coordinator already enforce it, also for devices that are online. Any other edge opens no unconfirmed address after ${by}.`,
+      nmEnforceOn: "In effect: a device can only use external addresses that are its own. No other device can take the address of one that is offline.",
+      nmEnforceOff: "Off: any approved device can use any external address that is free right now. The table shows what protection would start from; you can settle conflicts first.",
+      nmEnforceBtn: "Turn on",
+      nmStopBtn: "Turn off",
+      nmConfirmAllBtn: "Confirm all",
+      nmTableTitle: "External addresses",
+      nmTableSubtitle: (contested, pending, on) => `${contested} in conflict, ${pending} to confirm.${on ? " The device of an address you have not confirmed can go on using it; others cannot take it." : ""}`,
+      nmEmpty: "No external addresses recorded yet.",
+      nmUnsupported: "This coordinator does not support address protection (it needs an update, and a database).",
+      thNmAddress: "External address",
+      thNmState: "State",
+      thNmDevice: "Device",
+      thNmSince: "Recorded",
+      thNmAction: "Actions",
+      nmStatePending: "To confirm",
+      nmStateConfirmed: "Confirmed",
+      nmStateContested: "Conflict",
+      nmStateReserved: "Reserved",
+      nmAuto: (at) => `Assigned automatically; freed if unused until ${at}`,
+      nmDeviceGone: (dev) => `${dev} (deleted)`,
+      nmNobody: "None",
+      nmConfirm: "Confirm",
+      nmReserve: "Reserve",
+      nmRelease: "Release",
+      nmAssignTo: "Assign to…",
+      nmAskEnforceTitle: "Turn on address protection",
+      nmAskEnforceBody: (contested, reserved) => `Devices will only be able to use external addresses that are their own. Endpoints in use stay up${reserved > 0 ? `, except on the ${reserved} reserved address(es), which nobody may use` : ""}.${contested > 0 ? ` ${contested} address(es) were reported by several devices: whoever is using one keeps it, and nobody can open it anew until you decide.` : ""}`,
+      nmAskStopTitle: "Turn off address protection",
+      nmAskStopBody: "Any approved device will be able to use any external address that is free, including that of a device that is offline. What is recorded is kept.",
+      nmAskAssignTitle: "Assign external address",
+      nmAskAssignBody: (name, dev) => `"${name}" will belong to "${dev}" alone. If another device is using it, that endpoint goes down at once.`,
+      nmAskReserveTitle: "Reserve external address",
+      nmAskReserveBody: (name) => `No device will be able to use "${name}". An endpoint using it goes down at once.`,
+      nmAskReleaseTitle: "Release external address",
+      nmAskReleaseBody: (name) => `"${name}" will belong to nobody, and the next device to ask gets it. To give it to a device, use "Assign to…".`,
+      nmDone: (name) => `Updated "${name}"`,
+      nmEnforcedToast: "Address protection is taking effect",
+      nmStoppedToast: "Address protection is off",
+      nmConfirmedToast: "Confirmed all addresses",
+      errNameChanged: "This address has just changed. The list is refreshed; please try again.",
+      errNoEdgeAsks: "No edge is asking the coordinator about devices, so every new endpoint would be refused. First set CALABI_COORD_EDGE_TOKEN_FILE on the coordinator and CALABI_EDGE_REGISTRY_TOKEN_FILE on every edge.",
+      deleteReleaseLabel: "Also release its external addresses",
+      deleteReleaseDesc: "Otherwise its domains and ports stay its own, and it gets them back when it joins again with the same key. While address protection is on, no other device can take them.",
+      revokeKeyAction: "Revoke key",
+      confirmRevokeKeyTitle: "Revoke key and delete device",
+      confirmRevokeKeyBody: (dev) => `For when "${dev}" is lost or no longer trusted: the device is deleted and its key can never join again. This cannot be undone. Its external addresses wait under Addresses for you to decide. If a reusable invite may still be on the device, revoke it under Invites as well, or it can join as a new device.`,
+      toastKeyRevoked: (dev) => `Deleted "${dev}" and revoked its key`,
       meshTitle: "Mesh",
       meshSubtitle: "Manage subnet and exit routes, declared services, and approval policies (full-mesh allow-all).",
       meshDevicesShortcut: "View devices",
@@ -582,7 +684,7 @@
       epSubtitleList: "Reverse tunnels (HTTP / HTTPS / TCP / UDP / SNI) published by enrolled devices through your self-hosted Edge.",
       epSubtitleSettings: "Control global and per-device endpoint publishing permissions and per-device limits.",
       epGuideBtn: "How to publish",
-      epDisabledBanner: "Global endpoint publishing is currently paused. New and reconnecting devices will not receive Edge grants; existing sessions expire within 1 hour.",
+      epDisabledBanner: "Global endpoint publishing is currently paused. New and reconnecting devices will not receive Edge grants; existing endpoints stop at once, or within 10 minutes on an edge that does not check devices with the coordinator.",
       epNoEdgeBanner: "No Edge address is configured on this coordinator (CALABI_COORD_EDGE_ADDR). Devices can join the mesh, but cannot publish public endpoints yet.",
       epFilterAll: "All",
       epFilterOnline: "Online",
@@ -650,7 +752,7 @@
       epGuideStep2Title: "2. Start a tunnel on any enrolled device",
       epGuideStep2Desc: "Use the CLI, desktop local console (http://127.0.0.1:7400), or OpenWrt LuCI (Services → Calabi):",
       epGuideStep3Title: "3. Access & revocation",
-      epGuideStep3Desc: "Toggle global or per-device permissions under Endpoints → Settings, or disable/delete the device under Devices; existing Edge grants expire within 1 hour.",
+      epGuideStep3Desc: "Toggle global or per-device permissions under Endpoints → Settings, or disable/delete the device under Devices; existing endpoints stop at once, or within 10 minutes on an edge that does not check devices with the coordinator.",
       epGuideClose: "Got it",
       toastEpSettingsSaved: "Endpoint settings saved",
       toastEpDevPermUpdated: (dev) => `Updated endpoint permission for "${dev}"`,
@@ -771,7 +873,7 @@
       editTagsBody: (dev) => `Comma-separated tags for "${dev}" (e.g. tag:router, tag:office). Leave blank to clear.`,
       editTagsLabel: "Device tags",
       confirmDeleteDeviceTitle: "Permanently delete device",
-      confirmDeleteDeviceBody: (dev) => `Deleting "${dev}" releases its mesh addresses and removes its service and endpoint registrations. Existing Edge grants may stay valid until they expire.`,
+      confirmDeleteDeviceBody: (dev) => `Deleting "${dev}" releases its mesh addresses, removes its services and stops its endpoints. It needs an invite to join again.`,
       svcCreateTitle: "Add service (admin)",
       svcCreateSubtitle: "Services authored here are automatically confirmed and cannot be overwritten by the device.",
       svcNodeLabel: "Device",
@@ -1111,7 +1213,7 @@
       subSep.classList.remove("hidden");
       subEl.classList.remove("hidden");
     } else if (state.activePage === "endpoints") {
-      subEl.textContent = state.activeEpTab === "settings" ? t("eptabSettings") : t("eptabList");
+      subEl.textContent = { names: t("eptabNames"), settings: t("eptabSettings") }[state.activeEpTab] || t("eptabList");
       subSep.classList.remove("hidden");
       subEl.classList.remove("hidden");
     } else {
@@ -1147,13 +1249,18 @@
     if (updateCrumb) updateBreadcrumb();
   }
 
+  function epSubtitle() {
+    return { names: t("epSubtitleNames"), settings: t("epSubtitleSettings") }[state.activeEpTab] || t("epSubtitleList");
+  }
+
   function setEpTab(tabName, updateCrumb = true) {
     state.activeEpTab = tabName;
-    for (const name of ["list", "settings"]) {
+    for (const name of ["list", "names", "settings"]) {
       el("eppane-" + name).classList.toggle("hidden", name !== tabName);
       el("eptab-" + name).classList.toggle("active", name === tabName);
     }
-    el("ep-subtitle").textContent = tabName === "settings" ? t("epSubtitleSettings") : t("epSubtitleList");
+    el("ep-subtitle").textContent = epSubtitle();
+    if (tabName === "names") loadEndpointNames();
     if (updateCrumb) updateBreadcrumb();
   }
 
@@ -1199,10 +1306,17 @@
 
     // Endpoints
     el("ep-title").textContent = t("epTitle");
-    el("ep-subtitle").textContent = state.activeEpTab === "settings" ? t("epSubtitleSettings") : t("epSubtitleList");
+    el("ep-subtitle").textContent = epSubtitle();
     el("ep-guide-btn").textContent = t("epGuideBtn");
     el("eptab-list").textContent = t("eptabList");
     el("eptab-settings").textContent = t("eptabSettings");
+    el("eptab-names").textContent = t("eptabNames");
+    el("nm-enforce-title").textContent = t("nmEnforceTitle");
+    el("nm-table-title").textContent = t("nmTableTitle");
+    el("nm-confirm-all-btn").textContent = t("nmConfirmAllBtn");
+    for (const [id, key] of [["address", "thNmAddress"], ["state", "thNmState"], ["device", "thNmDevice"], ["since", "thNmSince"], ["action", "thNmAction"]]) {
+      el("th-nm-" + id).textContent = t(key);
+    }
     el("ep-disabled-banner").textContent = t("epDisabledBanner");
     el("ep-no-edge-banner").textContent = t("epNoEdgeBanner");
     el("ep-filter-all").textContent = t("epFilterAll");
@@ -1372,6 +1486,7 @@
     updateBreadcrumb();
     if (state.data) renderDashboard();
     if (state.tunnelsData) { renderEndpoints(); renderEndpointSettings(); }
+    if (state.namesData) renderEndpointNames();
     renderRightRail();
   }
 
@@ -1415,7 +1530,12 @@
     setTimeout(() => box.remove(), 4200);
   }
 
-  function openConfirm({ title, body, impacts, okLabel, okClass }) {
+  // check adds a checkbox, off to begin with; confirmChecked() reads it.
+  function openConfirm({ title, body, impacts, check, okLabel, okClass }) {
+    el("confirm-check").classList.toggle("hidden", !check);
+    el("confirm-check-input").checked = false;
+    el("confirm-check-label").textContent = check ? check.label : "";
+    el("confirm-check-desc").textContent = check ? check.desc : "";
     el("confirm-title").textContent = title;
     el("confirm-body").textContent = body;
     const list = el("confirm-impact-list");
@@ -1434,6 +1554,8 @@
     el("confirm-modal").classList.remove("hidden");
     return new Promise((resolve) => { state.confirmResolve = resolve; });
   }
+
+  function confirmChecked() { return el("confirm-check-input").checked; }
 
   function closeConfirm(result) {
     el("confirm-modal").classList.add("hidden");
@@ -1485,6 +1607,8 @@
   function formatApiError(err) {
     if (err.code === "route_not_advertised") return t("errRouteWithdrawn");
     if (err.code === "coord_auth_failed") return t("errCoordAuth");
+    if (err.code === "name_changed") return t("errNameChanged");
+    if (err.code === "no_edge_asks") return t("errNoEdgeAsks");
     if (err.code === "coord_unavailable") return t("errCoordUnavailable");
     if (err.status === 401) return t("errUnauthorized");
     return err.message || t("errGeneric");
@@ -1503,6 +1627,7 @@
     state.csrfToken = "";
     state.data = null;
     state.tunnelsData = null;
+    state.namesData = null;
     state.trafficData = null;
     clearInviteSecret();
     showToast(t("errUnauthorized"), "error");
@@ -1573,6 +1698,141 @@
       renderRightRail();
     } catch (err) {
       if (err.status === 401) { handleUnauthorized(); return; }
+    }
+  }
+
+  async function loadEndpointNames() {
+    try {
+      state.namesData = await apiFetch("/api/endpoint-names");
+      renderEndpointNames();
+    } catch (err) {
+      if (err.status === 401) { handleUnauthorized(); return; }
+      showToast(formatApiError(err), "error");
+    }
+  }
+
+  // decideName sends a decision about addresses (coordinator: core/domain.go).
+  async function decideName(req, done) {
+    if (state.pendingKeys.has("names")) return;
+    state.pendingKeys.add("names");
+    renderEndpointNames();
+    try {
+      await apiFetch("/api/endpoint-names", { method: "POST", body: JSON.stringify(req) });
+      showToast(done, "ok");
+    } catch (err) {
+      if (err.status === 401) { handleUnauthorized(); return; }
+      showToast(formatApiError(err), "error");
+    } finally {
+      state.pendingKeys.delete("names");
+    }
+    await loadEndpointNames();
+  }
+
+  async function handleEnforceNames() {
+    const data = state.namesData;
+    if (!data) return;
+    const count = (s) => data.names.filter((n) => n.state === s).length;
+    const ok = await openConfirm(data.enforced
+      ? { title: t("nmAskStopTitle"), body: t("nmAskStopBody"), okLabel: t("nmStopBtn"), okClass: "btn-danger" }
+      : { title: t("nmAskEnforceTitle"), body: t("nmAskEnforceBody", count("contested"), count("reserved")), okLabel: t("nmEnforceBtn"), okClass: "btn-primary" });
+    if (!ok) return;
+    await decideName({ action: data.enforced ? "stop-enforcing" : "enforce" }, t(data.enforced ? "nmStoppedToast" : "nmEnforcedToast"));
+  }
+
+  async function handleNameAction(n, action, node) {
+    const ask = {
+      assign: ["nmAskAssignTitle", "nmAskAssignBody", "nmConfirm", "btn-primary"],
+      reserve: ["nmAskReserveTitle", "nmAskReserveBody", "nmReserve", "btn-danger"],
+      release: ["nmAskReleaseTitle", "nmAskReleaseBody", "nmRelease", "btn-danger"]
+    }[action];
+    if (ask) {
+      const ok = await openConfirm({
+        title: t(ask[0]),
+        body: t(ask[1], n.name, node ? node.name || `#${node.id}` : ""),
+        okLabel: t(ask[2]),
+        okClass: ask[3]
+      });
+      if (!ok) { renderEndpointNames(); return; }
+    }
+    await decideName({ action, name: n.name, expected: n.expected, node_id: node ? node.id : 0 }, t("nmDone", n.name));
+  }
+
+  function renderEndpointNames() {
+    const data = state.namesData;
+    if (!data) return;
+    const busy = state.pendingKeys.has("names");
+    const count = (s) => data.names.filter((n) => n.state === s).length;
+    el("nm-enforce-panel").classList.toggle("hidden", !data.supported);
+    const by = data.enforced ? Date.parse(data.enforced_by) : NaN;
+    el("nm-enforce-desc").textContent = Number.isFinite(by)
+      ? t("nmEnforceStarting", new Date(by).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))
+      : t(data.enforced ? "nmEnforceOn" : "nmEnforceOff");
+    clearTimeout(state.namesTimer);
+    if (Number.isFinite(by)) state.namesTimer = setTimeout(loadEndpointNames, Math.min(Math.max(by - Date.now(), 0) + 5000, 600000));
+    const toggle = el("nm-enforce-btn");
+    toggle.textContent = busy ? t("working") : t(data.enforced ? "nmStopBtn" : "nmEnforceBtn");
+    toggle.className = data.enforced ? "btn btn-danger-outline" : "btn btn-primary";
+    toggle.disabled = busy;
+    el("nm-table-subtitle").textContent = data.supported ? t("nmTableSubtitle", count("contested"), count("pending"), data.enforced) : "";
+    const all = el("nm-confirm-all-btn");
+    all.classList.toggle("hidden", !data.names.some((n) => n.state === "pending" && !n.until));
+    all.disabled = busy;
+    const empty = el("nm-empty");
+    empty.textContent = t(data.supported ? "nmEmpty" : "nmUnsupported");
+    empty.classList.toggle("hidden", data.names.length > 0);
+
+    const badges = {
+      pending: ["nmStatePending", "badge-pending"],
+      confirmed: ["nmStateConfirmed", "badge-approved"],
+      contested: ["nmStateContested", "badge-danger"],
+      reserved: ["nmStateReserved", "badge-offline"]
+    };
+    const nodes = (state.data && state.data.devices) || [];
+    const tbody = el("nm-tbody");
+    tbody.replaceChildren();
+    for (const n of data.names) {
+      const tr = document.createElement("tr");
+      const cell = (text) => {
+        const td = document.createElement("td");
+        if (text !== undefined) td.textContent = text;
+        tr.appendChild(td);
+        return td;
+      };
+      const address = cell();
+      const code = document.createElement("code");
+      code.textContent = n.name;
+      address.appendChild(code);
+      const [label, variant] = badges[n.state] || [n.state, "badge-info"];
+      const st = cell();
+      st.appendChild(makeBadge(t(label), variant));
+      if (n.until) {
+        const note = document.createElement("div");
+        note.className = "muted small";
+        note.textContent = t("nmAuto", new Date(n.until).toLocaleString());
+        st.appendChild(note);
+      }
+      cell(n.devices.map((d) => d.id ? d.name || `#${d.id}` : t("nmDeviceGone", d.name)).join(", ") || t("nmNobody"));
+      cell(new Date(n.since).toLocaleString());
+      const act = cell();
+      act.className = "col-action";
+      const links = document.createElement("div");
+      links.className = "action-links";
+      if (n.state === "pending") links.appendChild(makeLinkAction(t("nmConfirm"), () => handleNameAction(n, "confirm"), { disabled: busy }));
+      if (n.state !== "reserved") links.appendChild(makeLinkAction(t("nmReserve"), () => handleNameAction(n, "reserve"), { disabled: busy }));
+      if (n.expected) links.appendChild(makeLinkAction(t("nmRelease"), () => handleNameAction(n, "release"), { variant: "link-action-danger", disabled: busy }));
+      const pick = document.createElement("select");
+      pick.className = "select-compact";
+      pick.disabled = busy;
+      pick.setAttribute("aria-label", `${t("nmAssignTo")} ${n.name}`);
+      pick.add(new Option(t("nmAssignTo"), ""));
+      for (const d of nodes) pick.add(new Option(d.name || `#${d.id}`, String(d.id)));
+      pick.addEventListener("change", () => {
+        const node = nodes.find((d) => String(d.id) === pick.value);
+        if (node) handleNameAction(n, "assign", node);
+      });
+      links.appendChild(pick);
+      act.appendChild(links);
+      tbody.appendChild(tr);
     }
   }
 
@@ -2771,6 +3031,14 @@
     delBtn.addEventListener("click", () => handleDeleteDevice(device));
     actions.appendChild(delBtn);
 
+    const revokeBtn = document.createElement("button");
+    revokeBtn.type = "button";
+    revokeBtn.className = "btn btn-danger-outline";
+    revokeBtn.disabled = busy;
+    revokeBtn.textContent = t("revokeKeyAction");
+    revokeBtn.addEventListener("click", () => handleDeleteDevice(device, true));
+    actions.appendChild(revokeBtn);
+
     el("device-detail-drawer").classList.remove("hidden");
   }
 
@@ -3836,25 +4104,30 @@
     }
   }
 
-  async function handleDeleteDevice(device) {
+  // revoke: the device is lost or not trusted; its key never joins again.
+  async function handleDeleteDevice(device, revoke = false) {
     const devName = device.name || `#${device.id}`;
     const impacts = [t("impactDevice", devName, device.overlay)];
     for (const r of (device.approved_routes || [])) impacts.push(t("impactRoute", r));
     for (const s of (device.service_names || [])) impacts.push(t("impactService", s));
     const ok = await openConfirm({
-      title: t("confirmDeleteDeviceTitle"),
-      body: t("confirmDeleteDeviceBody", devName),
+      title: t(revoke ? "confirmRevokeKeyTitle" : "confirmDeleteDeviceTitle"),
+      body: t(revoke ? "confirmRevokeKeyBody" : "confirmDeleteDeviceBody", devName),
       impacts,
-      okLabel: t("deleteDeviceAction"),
+      check: revoke ? null : { label: t("deleteReleaseLabel"), desc: t("deleteReleaseDesc") },
+      okLabel: t(revoke ? "revokeKeyAction" : "deleteDeviceAction"),
       okClass: "btn-danger"
     });
     if (!ok) return;
+    const req = { node_id: device.id };
+    if (revoke) req.revoke_key = true;
+    else if (confirmChecked()) req.release_names = true;
     const key = `dev:${device.id}`;
     state.pendingKeys.add(key);
     renderDashboard();
     try {
-      await apiFetch("/api/devices/delete", { method: "POST", body: JSON.stringify({ node_id: device.id }) });
-      showToast(t("toastDeviceDeleted", devName), "ok");
+      await apiFetch("/api/devices/delete", { method: "POST", body: JSON.stringify(req) });
+      showToast(t(revoke ? "toastKeyRevoked" : "toastDeviceDeleted", devName), "ok");
     } catch (err) {
       if (err.status === 401) { handleUnauthorized(); return; }
       showToast(formatApiError(err), "error");
@@ -4156,6 +4429,8 @@
   el("ep-type-select").addEventListener("change", (e) => { state.epTypeFilter = e.target.value || "all"; renderEndpoints(); });
   el("ep-device-select").addEventListener("change", (e) => { state.epDeviceFilter = e.target.value || "all"; renderEndpoints(); });
   el("ep-search-input").addEventListener("input", (e) => { state.epQuery = e.target.value || ""; renderEndpoints(); });
+  el("nm-enforce-btn").addEventListener("click", handleEnforceNames);
+  el("nm-confirm-all-btn").addEventListener("click", () => decideName({ action: "confirm-all" }, t("nmConfirmedToast")));
   el("ep-purge-offline-btn").addEventListener("click", handlePurgeOfflineEndpoints);
   el("ep-guide-btn").addEventListener("click", () => el("endpoint-guide-modal").classList.remove("hidden"));
   el("ep-guide-close").addEventListener("click", () => el("endpoint-guide-modal").classList.add("hidden"));

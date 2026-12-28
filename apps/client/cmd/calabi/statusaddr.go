@@ -67,7 +67,7 @@ func applyStatusAddr(v string) (warning string, err error) {
 	}
 	if !isLoopbackHost(host) {
 		// Visitors from other machines must enter the console's unlock secret
-		// (configureConsoleUnlock prints it). But the console is plain HTTP, so the
+		// (configureConsoleUnlock says where it is). But the console is plain HTTP, so the
 		// secret and the session it buys cross the network in the clear.
 		warning = fmt.Sprintf("the local console will listen on %s, not just loopback — "+
 			"visitors from other machines must enter its unlock secret, and it is plain HTTP, "+

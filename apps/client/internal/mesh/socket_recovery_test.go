@@ -323,8 +323,9 @@ func TestControllerSocketRebindLoopRotatesAndReports(t *testing.T) {
 
 	fc := &fakeCoord{reportedCh: make(chan []string, 4)}
 	ctrl := &Controller{
-		Coord:  dialFake(t, fc),
-		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Coord:               dialFake(t, fc),
+		Logger:              slog.New(slog.NewTextHandler(io.Discard, nil)),
+		rebindPrePunchDelay: 40 * time.Millisecond,
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -333,10 +334,21 @@ func TestControllerSocketRebindLoopRotatesAndReports(t *testing.T) {
 	go ctrl.socketRebindLoop(ctx, 42, ms, p, rebindCh)
 
 	beforePort := ms.LocalPort()
+	start := time.Now()
 	rebindCh <- struct{}{}
 
+	// Scheduler state must be reset BEFORE ReportEndpoints advertises the new port.
 	select {
 	case eps := <-fc.reportedCh:
+		if elapsed := time.Since(start); elapsed < 30*time.Millisecond {
+			t.Fatalf("ReportEndpoints fired too early (%v), expected pre-punch wait before advertising new port", elapsed)
+		}
+		s.mu.Lock()
+		attempt := s.peers[peerKey].syncAttempt
+		s.mu.Unlock()
+		if attempt != 0 {
+			t.Fatalf("scheduler syncAttempt = %d when ReportEndpoints fired, want 0 (reset before advertise)", attempt)
+		}
 		afterPort := ms.LocalPort()
 		if afterPort == 0 {
 			t.Fatal("afterPort is 0")
@@ -354,17 +366,4 @@ func TestControllerSocketRebindLoopRotatesAndReports(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("timed out waiting for endpoint report after socket rebind")
 	}
-
-	// Scheduler state should be reset right after reporting.
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		s.mu.Lock()
-		attempt := s.peers[peerKey].syncAttempt
-		s.mu.Unlock()
-		if attempt == 0 {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatal("scheduler syncAttempt was not reset after socket rebind")
 }

@@ -189,6 +189,7 @@ func runOrgSwitch(args []string) int {
 		fmt.Fprintln(os.Stderr, "calabi org switch:", friendlyCLIError(err))
 		return 1
 	}
+	prevOrgID := c.ActiveOrgID
 	c.AccessToken = out.AccessToken
 	c.RefreshToken = out.RefreshToken
 	if out.ActiveOrgID != 0 {
@@ -201,6 +202,15 @@ func runOrgSwitch(args []string) int {
 		} else {
 			c.ActiveOrgID = targetID
 		}
+	}
+	if c.ActiveOrgID != prevOrgID {
+		// Device registration and edge anchor are org-scoped. Clear them so
+		// the next command or daemon session re-registers in the new org.
+		c.DeviceID = 0
+		c.DeviceAccessPublicKey = ""
+		c.LastEdgeNodeID = 0
+		c.LastEdgeRegion = ""
+		c.MeshExitNode = ""
 	}
 	if err := creds.Save(c); err != nil {
 		fmt.Fprintln(os.Stderr, "calabi: save creds:", friendlyCLIError(err))

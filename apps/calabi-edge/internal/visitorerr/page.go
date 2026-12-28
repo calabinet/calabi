@@ -65,6 +65,10 @@ const (
 	// state, the provider refused the exchange). Distinct from ErrSignInDenied
 	// because the fix is different: retry, versus ask the owner for access.
 	ErrSignInFailed = "CAL-1010"
+	// ErrSignInUnavailable — the tunnel requires a login and the edge cannot
+	// perform one: its settings have not arrived yet, or are unusable. Nothing is
+	// served meanwhile.
+	ErrSignInUnavailable = "CAL-1011"
 	// ErrInternal — our fault. Says so.
 	ErrInternal = "CAL-1500"
 )
@@ -118,6 +122,10 @@ var Bodies = map[string]Body{
 	ErrSignInFailed: {
 		"Sign-in did not complete",
 		"The round trip to the identity provider did not finish — often just an expired link. Go back to the address you started from and try again.",
+	},
+	ErrSignInUnavailable: {
+		"This address cannot be opened right now",
+		"Its access settings are still loading or are not usable, so nothing is served until they are. Try again in a minute. If it is yours, check the sign-in settings of this endpoint.",
 	},
 	ErrInternal: {
 		"Something went wrong on our side",

@@ -183,6 +183,11 @@
     "viewSourceRecords": "查看相關傳送記錄",
     "sourceInUseTitle": "檔案仍由工作使用中",
     "removeSourceConfirm": "要將此檔案從待傳送清單移除嗎？原始檔案會保留。",
+    "removeSelected": "移除所選 ({{count}})",
+    "removeSelectedConfirm": "要移除選取的 {{count}} 筆本機記錄或快取檔案嗎？另存的檔案會保留。",
+    "removeSourcesConfirm": "要從待傳送清單移除選取的 {{count}} 個檔案嗎？原始檔案會保留。",
+    "removeSourcesPartialConfirm": "要從待傳送清單移除 {{count}} 個檔案嗎？另有 {{inUse}} 個檔案仍被傳送任務引用而保留；原始檔案會保留。",
+    "removePartialFailed": "已移除 {{removed}} 項，另有 {{failed}} 項移除失敗。",
     "receivingRestoreError": "無法恢復接收。請查看診斷記錄後重試。",
     "service": {
       "entryHint": "請配對此瀏覽器以管理檔案。可存取常駐程式主控台並不代表有檔案權限。",
@@ -476,7 +481,7 @@
     "onThisMachine": "本客戶端 {{count}} 條",
     "localInfo": "本機資訊",
     "clientVersion": "客戶端版本",
-    "edgeNode": "邊緣節點",
+    "edgeNode": "端點節點",
     "justStarted": "剛剛啟動",
     "notifReconnectingTitle": "Calabi 守護程序正在重新連線",
     "notifReconnectingBody": "與邊緣節點的工作階段中斷,正在自動重新連線。",
@@ -489,7 +494,7 @@
     "notifQuota80Body": "已用 {{pct}}%,接近月度上限。",
     "trafficBreakdown": "端點 {{tunnel}} · 中繼 {{relay}}",
     "edgeSelf": "自建",
-    "edgeSelfTip": "目前端點走你組織自建的邊緣節點（資料節點切到「自建」時會連動到這裡）。",
+    "edgeSelfTip": "目前端點走你組織自建的端點節點（資料節點切到「自建」時會連動到這裡）。",
     "meshConnecting": "連線中…",
     "meshOff": "未啟用組網",
     "meshPaused": "組網已停止",
@@ -973,7 +978,7 @@
     "wrongSecret": "密碼不正確。",
     "throttled": "嘗試次數過多，請於 {{seconds}} 秒後再試。",
     "failed": "無法解鎖控制台，請再試一次。",
-    "where": "控制台監聽本機以外的位址時，daemon 會在啟動日誌中印出這組密碼（容器請用 docker logs 查看）。它也儲存在 daemon 資料目錄下的 console-secret 檔案中；也可以用 CALABI_STATUS_SECRET 自行指定。",
+    "where": "請在守護程序資料目錄的 console-secret 檔案中查看自動產生的解鎖密碼。也可以用 CALABI_STATUS_SECRET 自行設定。",
     "unavailable": "這個控制台只接受本機存取。請在該機器上開啟，或為 daemon 設定解鎖密碼（CALABI_STATUS_SECRET）以允許遠端存取。"
   },
   "logs": {

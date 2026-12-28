@@ -30,7 +30,6 @@ import (
 
 	"github.com/calabinet/calabi/apps/calabi-edge/internal/accesslog"
 	"github.com/calabinet/calabi/apps/calabi-edge/internal/mesh"
-	"github.com/calabinet/calabi/apps/calabi-edge/internal/policy"
 	"github.com/calabinet/calabi/apps/calabi-edge/internal/ratelimit"
 	"github.com/calabinet/calabi/apps/calabi-edge/internal/router"
 	"github.com/calabinet/calabi/apps/calabi-edge/internal/session"
@@ -230,10 +229,15 @@ func (h *HTTPS) handle(visitor net.Conn) {
 
 	// Security policy (server-authoritative IP allowlist) — see http.go. TLS
 	// is already terminated here, so the source IP is the real visitor's.
-	var pol *policy.Policy
-	if p := sess.Proxy(target.ProxyID); p != nil {
-		pol = p.LoadPolicy()
+	proxy := sess.Proxy(target.ProxyID)
+	if proxy == nil {
+		// The route is there but the tunnel is not: it is being set up or torn
+		// down. Its policy is unknown, so it is not served.
+		writeVisitorError(visitor, head, 502, visitorerr.ErrNoTunnel)
+		h.observeRequest("no_tunnel")
+		return
 	}
+	pol := proxy.LoadPolicy()
 	if pol != nil {
 		if pol.HasIPRules() && !pol.AllowIPString(extractIP(visitor.RemoteAddr())) {
 			writeVisitorError(visitor, head, 403, visitorerr.ErrIPBlocked)
@@ -255,12 +259,15 @@ func (h *HTTPS) handle(visitor net.Conn) {
 			return
 		}
 		// OAuth authentication — see http.go. HTTPS=true so the redirect_uri is https.
-		if pol.HasOAuth() {
-			if pol.GateOAuth(visitor, path, host, true, headerValue(head, "Cookie"), time.Now()) {
-				h.observeRequest("oauth_redirect")
-				noteAccessAddr(sess, target.ProxyID, visitor.RemoteAddr(), accesslog.DeniedAuth)
-				return
-			}
+		if outcome := gateLogin(visitor, pol, head, path, host, true); outcome != "" {
+			h.observeRequest(outcome)
+			noteAccessAddr(sess, target.ProxyID, visitor.RemoteAddr(), accesslog.DeniedAuth)
+			return
+		}
+		if pol.RequiresVisitorAuth() && !framingIsClear(head) {
+			writeStatus(visitor, 400, "Bad Request")
+			h.observeRequest("bad_framing")
+			return
 		}
 	}
 
@@ -347,13 +354,27 @@ func (h *HTTPS) handle(visitor net.Conn) {
 	// Wrap the visitor→stream half with the request-boundary counter (see
 	// reqcount.go) so keepalive requests are metered against the per-day cap.
 	reqCounter := newRequestCounter(head, sess.AllowHTTPReq)
-	vsrc := wrapHeadTransform(br, headXform, head)
+	// On a tunnel that asks visitors who they are, every later request on this
+	// connection is checked too, before any of it is forwarded. See http.go for
+	// why the policy is read again.
+	from, to := io.Reader(br), io.Writer(visitor)
+	if proxy.LoadPolicy().RequiresVisitorAuth() {
+		gate := newVisitorGate(visitor, br, head, proxy, host, true, func(outcome string) {
+			h.observeRequest(outcome)
+			if isAuthDenial(outcome) {
+				noteAccessAddr(sess, target.ProxyID, visitor.RemoteAddr(), accesslog.DeniedAuth)
+			}
+		})
+		defer gate.close()
+		from, to = gate, gate.responses
+	}
+	vsrc := wrapHeadTransform(from, headXform, head)
 	go func() {
 		n, e := io.Copy(newBytesMeter(lim.Writer(stream), inC), reqCounter.wrap(vsrc))
 		errCh <- result{"visitor->stream", n, e}
 	}()
 	go func() {
-		n, e := io.Copy(newBytesMeter(lim.Writer(visitor), outC), stream)
+		n, e := io.Copy(newBytesMeter(lim.Writer(to), outC), stream)
 		errCh <- result{"stream->visitor", n, e}
 	}()
 	first := <-errCh

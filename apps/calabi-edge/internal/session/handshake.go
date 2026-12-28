@@ -96,6 +96,7 @@ func (s *Session) PerformServerHandshake(
 	var challenge meshproto.EdgeChallenge
 	var challengePriv [meshproto.KeyLen]byte
 	deviceVerifier, supportsDeviceProof := verify.(platformDeviceVerifier)
+	s.takesServerClose = slices.Contains(hello.Features, proto.FeatureServerClose)
 	platformProof := supportsDeviceProof && slices.Contains(hello.Features, proto.FeaturePlatformDeviceProof)
 	if platformProof {
 		ack.Features = append(ack.Features, proto.FeaturePlatformDeviceProof)

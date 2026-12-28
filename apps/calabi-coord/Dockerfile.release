@@ -26,6 +26,10 @@
 #     (deploy/server mounts one volume there and read-only in the edge). A new
 #     named volume takes the ownership of the directory it is mounted on, so it
 #     has to exist here; /data is not shared because it holds the private half.
+#   - /registry is where the coordinator puts the credential an edge asks about
+#     devices with (CALABI_COORD_EDGE_TOKEN_FILE), and nothing else. Setgid, and
+#     its group has a fixed number, so that the edge can be given read access by
+#     that number (deploy/server: group_add) without sharing /data or /export.
 #   - The database defaults to SQLite in /data. The binary's default is memory,
 #     for a first try on one machine; a container is recreated on every image
 #     update, and in memory that would re-enroll every device on a new address.
@@ -51,7 +55,9 @@ LABEL org.opencontainers.image.title="calabi-coord" \
 # server against the system roots.
 RUN apk add --no-cache ca-certificates && \
     addgroup -S calabi && adduser -S -G calabi calabi && \
-    mkdir -p /data /export && chown calabi:calabi /data /export
+    mkdir -p /data /export /registry && chown calabi:calabi /data /export && \
+    addgroup -S -g 49162 registry && addgroup calabi registry && \
+    chown calabi:registry /registry && chmod 2750 /registry
 
 ENV CALABI_COORD_DB_DSN=sqlite:/data/coord.db \
     CALABI_TZ=UTC

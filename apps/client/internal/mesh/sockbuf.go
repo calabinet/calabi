@@ -26,7 +26,9 @@ import (
 // nothing on exactly the platform that needs it most, so we walk down until one
 // sticks — and then read back what we actually got, because a success on Linux
 // still means "you got rmem_max, not what you asked for".
-var sockBufLadder = []int{7 << 20, 4 << 20, 2 << 20, 1 << 20, 512 << 10, 256 << 10}
+// The ladder is defined per platform (sockbuf_default.go / sockbuf_ios.go) so
+// iOS PacketTunnel extensions cap socket buffers within their ~50 MiB budget
+// without shrinking desktop or Android throughput.
 
 // sockBufSizes is what a socket ended up with, in bytes. Zero means the platform
 // would not tell us (getsockopt failed); it does NOT mean the buffer is zero.

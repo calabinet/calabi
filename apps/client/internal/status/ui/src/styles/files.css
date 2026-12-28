@@ -3,10 +3,12 @@
 .files-toolbar { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; margin-bottom:4px; }
 .files-toolbar .ant-typography { margin:0; font-size:12px; color:var(--c-muted); }
 .files-center .ant-btn, .files-send-drawer .ant-btn { border-radius:7px; box-shadow:none; }
-.files-center .ant-btn:not(.ant-btn-text):not(.ant-btn-link):not(.ant-btn-primary), .files-send-drawer .ant-btn:not(.ant-btn-text):not(.ant-btn-link):not(.ant-btn-primary) { border-color:var(--c-line); background:var(--c-fill); }
+.files-center .ant-btn:not(.ant-btn-text):not(.ant-btn-link):not(.ant-btn-primary):not(.ant-btn-dangerous), .files-send-drawer .ant-btn:not(.ant-btn-text):not(.ant-btn-link):not(.ant-btn-primary):not(.ant-btn-dangerous) { border-color:var(--c-line); background:var(--c-fill); }
 .files-center .ant-btn-primary, .files-send-drawer .ant-btn-primary { background:var(--c-brand); border-color:var(--c-brand); }
-.files-center .ant-btn-text, .files-send-drawer .ant-btn-text { color:var(--c-muted); }
-.files-center .ant-btn-text:hover:not(:disabled), .files-send-drawer .ant-btn-text:hover:not(:disabled) { background:var(--c-fill); color:var(--c-ink); }
+.files-center .ant-btn-text:not(.ant-btn-dangerous), .files-send-drawer .ant-btn-text:not(.ant-btn-dangerous) { color:var(--c-muted); }
+.files-center .ant-btn-text:not(.ant-btn-dangerous):hover:not(:disabled), .files-send-drawer .ant-btn-text:not(.ant-btn-dangerous):hover:not(:disabled) { background:var(--c-fill); color:var(--c-ink); }
+.files-list-toolbar-right { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.files-source-toolbar { display:flex; justify-content:flex-end; margin-bottom:6px; }
 .files-center .ant-btn-link { color:var(--c-link); }
 .files-center .ant-switch-checked { background:var(--c-ok-soft); }
 .files-center .ant-switch-checked .ant-switch-handle::before { background:var(--c-on-brand); }
@@ -89,13 +91,15 @@
 .files-center-compact .files-records colgroup { display:none; }
 .files-center-compact .files-records .ant-table-thead > tr,
 .files-center-compact .files-records .ant-table-tbody > tr:not(.ant-table-placeholder) {
-  display:grid; grid-template-columns:minmax(0,1fr) 160px; width:100%;
+  display:grid; grid-template-columns:36px minmax(0,1fr) 160px; width:100%;
 }
+.files-center-compact .files-records .ant-table-selection-column { grid-column:1; grid-row:1; }
 .files-center-compact .files-records .ant-table-thead .files-record-progress { display:none; }
-.files-center-compact .files-records .files-record-file { grid-column:1; grid-row:1; min-width:0; }
-.files-center-compact .files-records .files-record-actions { grid-column:2; grid-row:1; min-width:0; }
+.files-center-compact .files-records .files-record-file { grid-column:2; grid-row:1; min-width:0; }
+.files-center-compact .files-records .files-record-actions { grid-column:3; grid-row:1; min-width:0; }
+.files-center-compact .files-records .ant-table-tbody .ant-table-selection-column,
 .files-center-compact .files-records .ant-table-tbody .files-record-file,
 .files-center-compact .files-records .ant-table-tbody .files-record-actions { border-bottom:0; padding-bottom:6px; }
-.files-center-compact .files-records .ant-table-tbody .files-record-progress { grid-column:1 / -1; grid-row:2; padding-top:4px; }
+.files-center-compact .files-records .ant-table-tbody .files-record-progress { grid-column:2 / -1; grid-row:2; padding-top:4px; }
 .files-center-compact .files-records .ant-table-placeholder,
 .files-center-compact .files-records .ant-table-placeholder > td { display:block; width:100%; }

@@ -57,9 +57,16 @@ func TestClientPolicyReportRelayedWhenNotTrusted(t *testing.T) {
 			resp.ClientPolicy, proto.ClientPolicyRelayed)
 	}
 	// And it really did not apply it: the answer must describe what happened.
+	// What is there instead is the placeholder that refuses visitors until the
+	// persister installs the control plane's policy — this test's persister never
+	// does.
 	for _, p := range s.Proxies() {
-		if pol := p.LoadPolicy(); pol != nil {
+		pol := p.LoadPolicy()
+		if pol.HasBasicAuth() || pol.HasIPRules() {
 			t.Fatal("the edge reported \"relayed\" but applied the policy anyway")
+		}
+		if !pol.LoginUnavailable() {
+			t.Fatal("the tunnel is open to visitors before its policy is known")
 		}
 	}
 }
@@ -92,5 +99,23 @@ func TestClientPolicyReportSilentWhenNonePassed(t *testing.T) {
 		if resp.ClientPolicy != "" {
 			t.Fatalf("trust=%v: client_policy = %q, want empty", trust, resp.ClientPolicy)
 		}
+	}
+}
+
+// A policy that cannot be read refuses the tunnel. Serving it without one is
+// what used to happen, with the client told "applied".
+func TestClientPolicyUnreadableRefusesTheProxy(t *testing.T) {
+	s, pipe := newTestSession(t)
+	s.TrustClientPolicy = true
+	reg := newPortRegistrar()
+	resp := newProxy(t, s, pipe, reg, newTestPool(), newPortLedger(), proto.NewProxyRequest{
+		Name: "web", Type: proto.ProxyKindHTTP, LocalAddr: "127.0.0.1:8080",
+		Options: &proto.ProxyOptions{SecurityConfigJSON: `{"security":`},
+	})
+	if resp.Error == nil || resp.Error.Code != proto.CodeMalformedPayload {
+		t.Fatalf("error = %+v, want CodeMalformedPayload", resp.Error)
+	}
+	if n := len(s.Proxies()); n != 0 {
+		t.Fatalf("%d proxies registered, want none", n)
 	}
 }

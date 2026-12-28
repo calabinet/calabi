@@ -703,6 +703,10 @@ type Server struct {
 	// refused outright. Set by SetConsoleSecret.
 	lock *consoleLock
 
+	// metricsToken lets another machine read /metrics, and nothing else, without
+	// unlocking the console. nil = not configured. Set by SetMetricsToken.
+	metricsToken *metricsToken
+
 	// ready receives the ACTUAL bound console URL once Run() binds — which may
 	// differ from the requested addr after the port fallback. Buffered(1) so the
 	// send never blocks even if nobody's listening; the daemon boot reads it to
@@ -782,11 +786,15 @@ func (s *Server) SetConsoleSecret(secret string) {
 // Anyone else — another machine, or this one reached through a reverse proxy
 // under a public name — must first unlock the console with its secret
 // (console_unlock.go); with no secret configured they are refused outright.
-// Static assets, /healthz and /metrics are untouched: they carry no authority,
-// and a deployment scraping them over the LAN keeps working.
+// Only the SPA shell, static assets and liveness probe are public by default.
+//
+// One exception: /metrics also answers a request carrying the metrics token
+// (SetMetricsToken), so a Prometheus server can scrape it. It has no cookie to
+// hold, and giving it the unlock secret would give it the whole console.
 func (s *Server) consoleGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasPrefix(r.URL.Path, "/v1/") {
+		p := r.URL.Path
+		if p == "/" || p == "/healthz" || strings.HasPrefix(p, "/ui/") || strings.HasPrefix(p, "/assets/") {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -808,6 +816,10 @@ func (s *Server) consoleGuard(next http.Handler) http.Handler {
 			return
 		}
 		if local {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if s.metricsToken.allows(r) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -928,7 +940,7 @@ func (s *Server) Run(ctx context.Context) error {
 		Registry: s.state.Registry(),
 	}))
 	// log tail + SSE stream surfaced for the writable UI.
-	registerLogsRoutes(mux)
+	s.registerLogsRoutes(mux)
 	// writable REST API + local-token middleware. The api
 	// package self-registers under /v1/.
 	if s.apiRegister != nil {
@@ -1218,6 +1230,11 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+	}
+	// The fallback contains live tunnel data, unlike the static SPA shell.
+	if !localRequest(r) && !s.lock.unlocked(r) {
+		http.Error(w, "console locked", http.StatusUnauthorized)
+		return
 	}
 	snap := s.state.SnapshotNow()
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")

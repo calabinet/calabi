@@ -27,6 +27,7 @@ import FileBrowser from "./pages/FileBrowser";
 import { hasBrowserFiles } from "./api/files";
 
 const RemoteWorkspace = lazy(() => import("./components/RemoteWorkspace"));
+const MacSession = lazy(() => import("./components/MacSession"));
 
 // Keeps ?declare_port=… on the way through, so an old link from 工具 still
 // opens the declaration form prefilled.
@@ -53,6 +54,16 @@ export default function App() {
     const peer = params.get("peer");
     return peer && <ConsoleLockGate><AssistSession peer={peer} name={params.get("name") || peer}
       onClose={() => { void fileAction({action:"assist_close"}); }} /></ConsoleLockGate>;
+  }
+  if (location.pathname === "/mac-session") {
+    const params = new URLSearchParams(location.search);
+    const peer = params.get("peer");
+    return peer && <ConsoleLockGate><Suspense fallback={null}><MacSession peer={peer} name={params.get("name") || peer} /></Suspense></ConsoleLockGate>;
+  }
+  if (location.pathname === "/win-session") {
+    const params = new URLSearchParams(location.search);
+    const peer = params.get("peer");
+    return peer && <ConsoleLockGate><Suspense fallback={null}><MacSession targetOS="windows" peer={peer} name={params.get("name") || peer} /></Suspense></ConsoleLockGate>;
   }
   if (location.pathname === "/file-requests") return <FileReceipt />;
   return (

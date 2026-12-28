@@ -105,6 +105,11 @@ type discoProber struct {
 	// onFound, when set, is called (outside mu) each time a peer gets a direct
 	// path it did not have: the bind sends then what it held for want of one.
 	onFound func()
+	// trials holds the running burst per peer (see lanpath.go).
+	trials map[meshproto.DiscoKey]lanTrial
+	// viaTunnel, when set, asks the OS whether an address is routed into our own
+	// tun. Set before the run loop starts.
+	viaTunnel func(netip.Addr) bool
 }
 
 // setOnPathFound registers the callback told of each newly found direct path.
@@ -153,12 +158,17 @@ func quicker(candidate, incumbent time.Duration) bool {
 
 // shouldSwitchPath decides whether a working sibling endpoint should replace a
 // still-live incumbent path, returning the log reason key when switching.
-func shouldSwitchPath(candidate netip.AddrPort, candRTT time.Duration, prev peerPath) (bool, string) {
+//
+// The preference is for paths known to be local (lanClass), not for private
+// addresses: a private address without that evidence may be the far site reached
+// through someone's tunnel, so it wins only by being clearly quicker, and gives
+// way to a public path that is no slower.
+func shouldSwitchPath(candidate netip.AddrPort, candRTT time.Duration, prev peerPath, candClass, incClass lanClass) (bool, string) {
 	incRTT := prev.effectiveRTT()
-	candPriv := candidate.Addr().IsPrivate()
-	incPriv := prev.ep.Addr().IsPrivate()
+	candLAN := candClass != lanNone
+	incLAN := incClass != lanNone
 	switch {
-	case candPriv && !incPriv:
+	case candLAN && !incLAN:
 		if quicker(candRTT, incRTT) {
 			return true, "was_rtt"
 		}
@@ -166,12 +176,17 @@ func shouldSwitchPath(candidate netip.AddrPort, candRTT time.Duration, prev peer
 			return true, "prefer_lan_over_rtt"
 		}
 		return false, ""
-	case !candPriv && incPriv:
+	case !candLAN && incLAN:
 		if prev.samples < 2 {
 			return false, ""
 		}
 		if candRTT*pathFasterRatio < incRTT && incRTT-candRTT >= privateToPublicFloor {
 			return true, "was_rtt"
+		}
+		return false, ""
+	case !candLAN && !candidate.Addr().IsPrivate() && prev.ep.Addr().IsPrivate():
+		if candRTT <= incRTT {
+			return true, "prefer_public_over_remote_private"
 		}
 		return false, ""
 	default:
@@ -211,6 +226,9 @@ func (p *discoProber) onPong(peer meshproto.DiscoKey, tx discoTxID, _ netip.Addr
 		return
 	}
 	delete(p.pending, tx)
+	if p.scheduler != nil && p.scheduler.isTunnelRouted(pp.ep.Addr()) {
+		return
+	}
 	if p.scheduler != nil {
 		p.scheduler.confirmed.Add(1)
 		p.scheduler.signal()
@@ -242,10 +260,19 @@ func (p *discoProber) onPong(peer meshproto.DiscoKey, tx discoTxID, _ netip.Addr
 		// better than dropping to the relay.
 		p.adopt(peer, pp.ep, rtt, prev, now, "quiet_for", now.Sub(prev.confirmed).Round(time.Second).String())
 	default:
-		if ok, whyKey := shouldSwitchPath(pp.ep, rtt, prev); ok {
+		candClass, incClass := p.classify(peer, pp.ep), p.classify(peer, prev.ep)
+		judged, settled := rtt, false
+		if candClass != lanNone && incClass == lanNone {
+			judged, settled = p.tryLAN(peer, pp.ep, rtt, now)
+		}
+		ok, whyKey := shouldSwitchPath(pp.ep, judged, prev, candClass, incClass)
+		if !ok && settled && candClass == lanSure && judged <= prev.effectiveRTT()+lanSettledSlack {
+			ok, whyKey = true, "lan_settled_over_rtt"
+		}
+		if ok {
 			// Either this sibling is dramatically faster, or it is a reachable
 			// private (LAN) path replacing a hairpinned public one. Move.
-			p.adopt(peer, pp.ep, rtt, prev, now, whyKey, prev.effectiveRTT().Round(time.Microsecond).String())
+			p.adopt(peer, pp.ep, judged, prev, now, whyKey, prev.effectiveRTT().Round(time.Microsecond).String())
 		}
 	}
 }
@@ -253,6 +280,7 @@ func (p *discoProber) onPong(peer meshproto.DiscoKey, tx discoTxID, _ netip.Addr
 // adopt moves the peer onto ep and logs why. Callers hold p.mu.
 func (p *discoProber) adopt(peer meshproto.DiscoKey, ep netip.AddrPort, rtt time.Duration,
 	prev peerPath, now time.Time, whyKey, whyVal string) {
+	delete(p.trials, peer)
 	p.paths[peer] = peerPath{ep: ep, confirmed: now, rtt: rtt, srtt: rtt, samples: 1}
 	if p.logger != nil {
 		p.logger.Info("mesh direct path changed", "peer_disco", peer.String(),
@@ -308,6 +336,20 @@ func (p *discoProber) Probe(peers []Peer) {
 // Register BEFORE sending: a loopback or LAN pong can arrive before WriteTo
 // returns. Recording it afterwards silently loses that valid response.
 func (p *discoProber) sendProbe(peer meshproto.DiscoKey, ep netip.AddrPort) error {
+	if p.scheduler != nil && p.scheduler.isTunnelRouted(ep.Addr()) {
+		return nil
+	}
+	// The table above knows what we asked for; the OS knows what is in force (a
+	// route not withdrawn yet, another program's). Only private addresses can be
+	// inside an accepted subnet.
+	if p.viaTunnel != nil && ep.Addr().Unmap().IsPrivate() && p.viaTunnel(ep.Addr()) {
+		p.mu.Lock()
+		if p.paths[peer].ep == ep {
+			delete(p.paths, peer)
+		}
+		p.mu.Unlock()
+		return nil
+	}
 	tx, err := newDiscoTxID()
 	if err != nil {
 		return err

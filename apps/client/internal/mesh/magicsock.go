@@ -334,6 +334,14 @@ func (m *magicSock) ClearReflexive() {
 	m.mu.Unlock()
 }
 
+// LastReflexive returns the most recently STUN-confirmed reflexive endpoint
+// for the current socket, or the zero AddrPort if none has been observed yet.
+func (m *magicSock) LastReflexive() netip.AddrPort {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.lastReflexive
+}
+
 // Rebind opens a fresh ephemeral UDP socket and swaps it in atomically,
 // retiring the old socket once the new read loop is running. Used to break out
 // of stale router/proxy conntrack entries or per-port NAT/CGNAT blackholes.

@@ -441,6 +441,7 @@
 
             <nav class="mesh-subtabs" role="tablist" aria-label="Endpoint sections">
               <button type="button" class="mesh-subtab ep-subtab active" data-eptab="list" id="eptab-list"></button>
+              <button type="button" class="mesh-subtab ep-subtab" data-eptab="names" id="eptab-names"></button>
               <button type="button" class="mesh-subtab ep-subtab" data-eptab="settings" id="eptab-settings"></button>
             </nav>
 
@@ -497,6 +498,44 @@
                   </table>
                 </div>
                 <div id="endpoints-empty" class="empty-state hidden"></div>
+              </section>
+            </div>
+
+            <!-- ENDPOINTS SUBTAB: Addresses -->
+            <div id="eppane-names" class="ep-pane hidden">
+              <section class="panel" id="nm-enforce-panel">
+                <div class="panel-header">
+                  <div>
+                    <h2 id="nm-enforce-title"></h2>
+                    <p id="nm-enforce-desc" class="muted small"></p>
+                  </div>
+                  <button type="button" id="nm-enforce-btn" class="btn btn-primary"></button>
+                </div>
+              </section>
+
+              <section class="panel">
+                <div class="panel-header">
+                  <div>
+                    <h2 id="nm-table-title"></h2>
+                    <p id="nm-table-subtitle" class="muted small"></p>
+                  </div>
+                  <button type="button" id="nm-confirm-all-btn" class="btn btn-ghost btn-sm hidden"></button>
+                </div>
+                <div class="table-wrap">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th id="th-nm-address"></th>
+                        <th id="th-nm-state"></th>
+                        <th id="th-nm-device"></th>
+                        <th id="th-nm-since"></th>
+                        <th id="th-nm-action" class="col-action"></th>
+                      </tr>
+                    </thead>
+                    <tbody id="nm-tbody"></tbody>
+                  </table>
+                </div>
+                <div id="nm-empty" class="empty-state hidden"></div>
               </section>
             </div>
 
@@ -837,6 +876,13 @@
       <h3 id="confirm-title"></h3>
       <p id="confirm-body" class="modal-body"></p>
       <ul id="confirm-impact-list" class="impact-list hidden"></ul>
+      <label id="confirm-check" class="switch-row hidden">
+        <input type="checkbox" id="confirm-check-input">
+        <div>
+          <div class="switch-title" id="confirm-check-label"></div>
+          <div class="muted small" id="confirm-check-desc"></div>
+        </div>
+      </label>
       <div class="modal-actions">
         <button type="button" id="confirm-cancel" class="btn btn-ghost"></button>
         <button type="button" id="confirm-ok" class="btn btn-danger"></button>

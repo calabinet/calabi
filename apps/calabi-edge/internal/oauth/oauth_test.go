@@ -105,7 +105,7 @@ func TestHandle_RedirectThenAllow(t *testing.T) {
 		t.Fatalf("redirect_uri not built from host + callback path: %q", out)
 	}
 
-	header := cookieName + "=" + c.issueSessionCookie("u@x.com", now)
+	header := cookieName + "=" + c.forHost("t.example").issueSessionCookie("u@x.com", now)
 	if r := c.Handle(&buf, RequestInfo{Path: "/app", Host: "t.example", HTTPS: true, Cookie: header}, now); r != Allow {
 		t.Fatal("a request with a valid session cookie must be Allowed")
 	}

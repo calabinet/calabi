@@ -81,6 +81,7 @@ type probeScheduler struct {
 	ownEndpoints func() []netip.AddrPort
 	localSubnets func() []netip.Prefix
 	subnets      []netip.Prefix
+	lan          atomic.Pointer[lanView]
 }
 
 type scheduledPeer struct {
@@ -114,6 +115,10 @@ type probeRoutes struct {
 	exact    map[netip.Addr]*scheduledPeer
 	prefixes map[netip.Prefix]*scheduledPeer
 	bits     []int
+	// locals are the subnets this machine was attached to when these routes were
+	// chosen. An advertised prefix inside one gets no OS route (localSubnetWins)
+	// though it stays in AllowedIPs, and a broader one loses to it by prefix length.
+	locals []netip.Prefix
 }
 
 func newProbeScheduler(p *discoProber, rate int) *probeScheduler {
@@ -186,6 +191,15 @@ func (s *probeScheduler) update(peers []Peer) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.subnets = subnets
+	view := &lanView{subnets: subnets, peers: make(map[meshproto.DiscoKey]map[netip.Addr]bool, len(peers))}
+	for _, peer := range peers {
+		addrs := make(map[netip.Addr]bool, len(peer.Endpoints))
+		for _, ep := range peer.Endpoints {
+			addrs[ep.Addr().Unmap()] = true
+		}
+		view.peers[peer.DiscoKey] = addrs
+	}
+	s.lan.Store(view)
 	keep := make(map[meshproto.DiscoKey]bool, len(peers))
 	for _, peer := range peers {
 		key := peer.DiscoKey
@@ -194,7 +208,13 @@ func (s *probeScheduler) update(peers []Peer) {
 		}
 		keep[key] = true
 		sp := s.peer(key)
-		eps := boundedProbeEndpoints(peer.Endpoints, subnets)
+		rawEps := make([]netip.AddrPort, 0, len(peer.Endpoints))
+		for _, ep := range peer.Endpoints {
+			if ep.IsValid() && !s.isTunnelRouted(ep.Addr()) {
+				rawEps = append(rawEps, ep)
+			}
+		}
+		eps := boundedProbeEndpoints(rawEps, subnets)
 		next := make([]probeCandidate, 0, min(len(eps), probeCandidateLimit))
 		for _, ep := range eps {
 			if !ep.IsValid() || (len(next) > 0 && next[len(next)-1].ep == ep) {
@@ -215,7 +235,7 @@ func (s *probeScheduler) update(peers []Peer) {
 		}
 		// A topology refresh must not restart discovery of live learned paths.
 		for _, old := range sp.candidates {
-			if !old.learned || len(next) >= probeCandidateLimit {
+			if !old.learned || len(next) >= probeCandidateLimit || s.isTunnelRouted(old.ep.Addr()) {
 				continue
 			}
 			duplicate := false
@@ -252,6 +272,11 @@ func (s *probeScheduler) update(peers []Peer) {
 	for key := range s.p.learned {
 		if !keep[key] {
 			delete(s.p.learned, key)
+		}
+	}
+	for key := range s.p.trials {
+		if !keep[key] {
+			delete(s.p.trials, key)
 		}
 	}
 	for tx, pp := range s.p.pending {
@@ -425,9 +450,13 @@ func (s *probeScheduler) peer(key meshproto.DiscoKey) *scheduledPeer {
 // after the controller's route policy. Longest-prefix matching also covers
 // subnet aliases and return traffic from an exit device.
 func (s *probeScheduler) setRoutes(cfg WGConfig) {
+	var locals []netip.Prefix
+	if s.localSubnets != nil {
+		locals = s.localSubnets()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	r := &probeRoutes{exact: make(map[netip.Addr]*scheduledPeer), prefixes: make(map[netip.Prefix]*scheduledPeer)}
+	r := &probeRoutes{exact: make(map[netip.Addr]*scheduledPeer), prefixes: make(map[netip.Prefix]*scheduledPeer), locals: locals}
 	bits := map[int]bool{}
 	for _, peer := range cfg.Peers {
 		if peer.DiscoKey.IsZero() {
@@ -455,6 +484,85 @@ func (s *probeScheduler) setRoutes(cfg WGConfig) {
 	}
 	sort.Sort(sort.Reverse(sort.IntSlice(r.bits)))
 	s.routes.Store(r)
+
+	// Prune any existing candidates or active direct paths that are now routed
+	// through the WireGuard tunnel (e.g. after enabling accept-routes for a
+	// peer's LAN subnet), preventing tunnel-in-tunnel routing loops.
+	pruned := false
+	for _, sp := range s.peers {
+		kept := sp.candidates[:0]
+		for _, c := range sp.candidates {
+			if r.tunneled(c.ep.Addr()) {
+				pruned = true
+				continue
+			}
+			kept = append(kept, c)
+		}
+		sp.candidates = kept
+	}
+	s.p.mu.Lock()
+	for key, pathState := range s.p.paths {
+		if r.tunneled(pathState.ep.Addr()) {
+			delete(s.p.paths, key)
+			pruned = true
+		}
+	}
+	for tx, pp := range s.p.pending {
+		if r.tunneled(pp.ep.Addr()) {
+			delete(s.p.pending, tx)
+			pruned = true
+		}
+	}
+	for key, m := range s.p.learned {
+		for ep := range m {
+			if r.tunneled(ep.Addr()) {
+				delete(m, ep)
+				pruned = true
+			}
+		}
+		if len(m) == 0 {
+			delete(s.p.learned, key)
+		}
+	}
+	s.p.mu.Unlock()
+	if pruned {
+		s.signal()
+	}
+}
+
+// tunneled reports whether addr is reached through a specific (non-default)
+// WireGuard route: overlay /32, alias prefix, or accepted subnet route. An address
+// on a network this machine is attached to is not, whatever peers advertise —
+// otherwise publishing a LAN would stop two machines on it from using it.
+func (r *probeRoutes) tunneled(addr netip.Addr) bool {
+	if r == nil || !addr.IsValid() {
+		return false
+	}
+	addr = addr.Unmap()
+	if !netip.MustParsePrefix(meshOverlayCIDR).Contains(addr) && inAnyPrefix(addr, r.locals) {
+		return false
+	}
+	if r.exact[addr] != nil {
+		return true
+	}
+	for _, bits := range r.bits {
+		if bits <= 0 || bits > addr.BitLen() {
+			continue
+		}
+		if r.prefixes[netip.PrefixFrom(addr, bits).Masked()] != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// isTunnelRouted reports whether probing addr would route UDP packets back into
+// the WireGuard tunnel (overlay or accepted subnet routes) instead of the underlay.
+func (s *probeScheduler) isTunnelRouted(addr netip.Addr) bool {
+	if s == nil {
+		return false
+	}
+	return s.routes.Load().tunneled(addr)
 }
 
 func (s *probeScheduler) observe(addr netip.Addr) {
@@ -508,6 +616,7 @@ func (s *probeScheduler) reset() {
 	clear(s.p.paths)
 	clear(s.p.pending)
 	clear(s.p.learned)
+	clear(s.p.trials)
 	s.p.mu.Unlock()
 	s.signal()
 }
@@ -548,6 +657,9 @@ func (s *probeScheduler) requestFromAt(key meshproto.DiscoKey, from netip.AddrPo
 		}
 		sp.pingBoostNext = now.Add(pingBoostCooldown)
 		from = netip.AddrPortFrom(from.Addr().Unmap(), from.Port())
+		if s.isTunnelRouted(from.Addr()) {
+			return
+		}
 		boosted := false
 		for i := range sp.candidates {
 			if sp.candidates[i].ep == from {
@@ -619,6 +731,9 @@ func (s *probeScheduler) handleCallMeMaybeAt(key meshproto.DiscoKey, eps []netip
 				continue
 			}
 			ep = netip.AddrPortFrom(ep.Addr().Unmap(), ep.Port())
+			if s.isTunnelRouted(ep.Addr()) {
+				continue
+			}
 			exists := false
 			for _, c := range sp.candidates {
 				if c.ep == ep {
@@ -818,7 +933,9 @@ func (s *probeScheduler) step(now time.Time) {
 			pathState, valid := s.p.paths[sp.key]
 			valid = valid && now.Sub(pathState.confirmed) <= pathTTL
 			s.p.mu.Unlock()
+			trial := s.p.trials[sp.key]
 			path := pathState.ep
+			onLAN := valid && s.classify(sp.key, path) != lanNone
 			if valid {
 				sp.primary = path
 			} else if sp.primary.IsValid() {
@@ -868,6 +985,11 @@ func (s *probeScheduler) step(now time.Time) {
 					c.next = pathState.confirmed.Add(probeInterval)
 					sp.candidates[i].next = c.next
 				}
+				trying := valid && trial.wants(c.ep, now)
+				if trying {
+					c.next, c.queuedAt = now, now
+					sp.candidates[i].queuedAt = now
+				}
 				if now.Before(c.next) {
 					continue
 				}
@@ -878,14 +1000,14 @@ func (s *probeScheduler) step(now time.Time) {
 					}
 					sp.candidates[i].queuedAt = c.queuedAt
 				}
-				low := c.attempt >= 3 && !(valid && c.ep == path)
+				low := c.attempt >= 3 && !(valid && c.ep == path) && !trying
 				if low != (priority == 1) {
 					continue
 				}
 				if chosen < 0 || c.next.Before(sp.candidates[chosen].next) {
 					chosen = i
 				}
-				if valid && c.ep == path {
+				if valid && c.ep == path || trying {
 					chosen = i
 					break
 				}
@@ -931,6 +1053,9 @@ func (s *probeScheduler) step(now time.Time) {
 				delay := backoff[i]
 				if valid && (path.Addr().IsPrivate() || !c.ep.Addr().IsPrivate() || c.attempt >= 3) {
 					delay = time.Minute
+				}
+				if valid && !onLAN && s.onAttachedSubnet(sp.key, c.ep) {
+					delay = min(backoff[i], lanRetryInterval)
 				}
 				// Deterministic per-peer, per-attempt jitter avoids aligned fleet-wide
 				// retries while breaking fixed beat frequencies between NAT3 peers.
@@ -1032,10 +1157,11 @@ func (s *probeScheduler) nextDelay(now time.Time) time.Duration {
 		}
 		for _, c := range sp.candidates {
 			at := c.next
-			if at.IsZero() {
+			trying := valid && s.p.trials[sp.key].wants(c.ep, now)
+			if at.IsZero() || trying {
 				at = now
 			}
-			low := c.attempt >= 3 && !(valid && c.ep == path.ep)
+			low := c.attempt >= 3 && !(valid && c.ep == path.ep) && !trying
 			budget, rate := s.highTokens, s.rate*.8
 			if low {
 				budget, rate = s.lowTokens, s.rate*.2

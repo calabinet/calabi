@@ -284,7 +284,18 @@ func run() error {
 	case deps.verifier != nil:
 		verifier = deps.verifier
 	case coordKey != nil:
-		grants = coordGrants{pub: coordKey}
+		g := coordGrants{pub: coordKey, host: cfg.Public.Host}
+		if cfg.ServesTunnels() {
+			g.registry, err = newEndpointRegistry(logger, os.Getenv("CALABI_EDGE_REGISTRY_URL"),
+				os.Getenv("CALABI_EDGE_REGISTRY_TOKEN_FILE"), os.Getenv("CALABI_EDGE_REGISTRY_PIN"))
+			if err != nil {
+				return err
+			}
+			if g.registry != nil {
+				go g.registry.run(ctx)
+			}
+		}
+		grants = g
 		logger.Info("devices are accepted by their coordinator's grants",
 			"coord_pubkey", base64.StdEncoding.EncodeToString(coordKey))
 	case cfg.ServesTunnels():

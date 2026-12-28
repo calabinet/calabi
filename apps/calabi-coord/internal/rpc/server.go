@@ -453,7 +453,7 @@ func (s *Server) RegisterNode(ctx context.Context, req *meshpb.RegisterNodeReque
 		switch {
 		case errors.Is(err, core.ErrNodeQuotaExceeded):
 			return nil, status.Error(codes.ResourceExhausted, err.Error())
-		case errors.Is(err, core.ErrNodeDisabled):
+		case errors.Is(err, core.ErrNodeDisabled), errors.Is(err, core.ErrNodeKeyRevoked):
 			return nil, status.Error(codes.PermissionDenied, err.Error())
 		case errors.Is(err, core.ErrNodeSignedOut):
 			return nil, status.Error(codes.FailedPrecondition, err.Error())

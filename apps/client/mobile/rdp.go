@@ -36,6 +36,7 @@ type rdpTarget struct {
 
 type rdpTicket struct {
 	engine                         *engine
+	sessionID                      string
 	context, key, local, peer, pin string
 	expires                        time.Time
 	port                           int
@@ -47,26 +48,30 @@ func (t rdpTicket) permitsPort(port int) bool {
 	return port > 0 && port <= 65535 && (len(t.ports) == 0 || slices.Contains(t.ports, uint16(port)))
 }
 
-func (c *Core) rdpPeers() (*engine, string, []mesh.Peer, error) {
+func (c *Core) rdpPeers() (*engine, string, string, string, []mesh.Peer, error) {
 	e := c.currentEngine()
-	if e == nil || c.fileContext() == "" {
-		return nil, "", nil, errors.New("connect to the mesh first")
+	if e == nil {
+		sessionID, ctxKey, local, peers, err := c.externalRDPPeers()
+		return nil, sessionID, ctxKey, local, peers, err
+	}
+	if c.fileContext() == "" {
+		return nil, "", "", "", nil, errors.New("connect to the mesh first")
 	}
 	e.mu.Lock()
 	ctrl, dp, state := e.ctrl, e.dp, e.state
 	e.mu.Unlock()
 	if state != stateConnected || ctrl == nil || dp == nil || !ctrl.Registered() || !ctrl.MembershipReady() {
 		if state == stateConnecting || state == stateRetrying || state == stateConnected {
-			return nil, "", nil, errRDPMeshRecovering
+			return nil, "", "", "", nil, errRDPMeshRecovering
 		}
-		return nil, "", nil, errors.New("mesh identity is unavailable")
+		return nil, "", "", "", nil, errors.New("mesh identity is unavailable")
 	}
 	local := dp.Snapshot().Overlay
 	ip, err := netip.ParseAddr(local)
 	if err != nil || !ip.Is4() {
-		return nil, "", nil, errors.New("mesh address is unavailable")
+		return nil, "", "", "", nil, errors.New("mesh address is unavailable")
 	}
-	return e, local, ctrl.FileMembers(), nil
+	return e, e.sessionID, c.fileContext(), local, ctrl.FileMembers(), nil
 }
 
 func rdpReason(p mesh.Peer) string {
@@ -87,7 +92,7 @@ func rdpReason(p mesh.Peer) string {
 }
 
 func (c *Core) resolveRDP(key string) (rdpTicket, error) {
-	e, local, peers, err := c.rdpPeers()
+	e, sessionID, ctxKey, local, peers, err := c.rdpPeers()
 	if err != nil {
 		return rdpTicket{}, err
 	}
@@ -98,13 +103,13 @@ func (c *Core) resolveRDP(key string) (rdpTicket, error) {
 		if reason := rdpReason(p); reason != "" {
 			return rdpTicket{}, errors.New(reason)
 		}
-		return rdpTicket{engine: e, context: c.fileContext(), key: key, local: local, peer: p.Overlay.String(), pin: strings.ToLower(p.RDPPin), ports: p.RemoteLoginToPeer}, nil
+		return rdpTicket{engine: e, sessionID: sessionID, context: ctxKey, key: key, local: local, peer: p.Overlay.String(), pin: strings.ToLower(p.RDPPin), ports: p.RemoteLoginToPeer}, nil
 	}
 	return rdpTicket{}, errors.New("device_not_available")
 }
 
 func (c *Core) handleRDPTargets(w http.ResponseWriter, r *http.Request) {
-	_, _, peers, err := c.rdpPeers()
+	_, _, _, _, peers, err := c.rdpPeers()
 	items := []rdpTarget{}
 	if err == nil {
 		for _, p := range peers {
@@ -202,8 +207,15 @@ func (c *Core) handleRDPPrepare(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *Core) rdpVerifyRecovering(ticket rdpTicket, port int, resolveErr error) bool {
-	if c.currentEngine() != ticket.engine || c.fileContext() != ticket.context {
-		return false
+	if ticket.engine != nil {
+		if c.currentEngine() != ticket.engine || c.fileContext() != ticket.context {
+			return false
+		}
+	} else {
+		snap := c.extAuth.get(time.Now())
+		if snap == nil || snap.SessionID != ticket.sessionID || snap.Context != ticket.context {
+			return false
+		}
 	}
 	if errors.Is(resolveErr, errRDPMeshRecovering) {
 		return true
@@ -211,8 +223,8 @@ func (c *Core) rdpVerifyRecovering(ticket rdpTicket, port int, resolveErr error)
 	if resolveErr == nil || resolveErr.Error() != "certificate_unavailable" {
 		return false
 	}
-	e, local, peers, err := c.rdpPeers()
-	if err != nil || e != ticket.engine || local != ticket.local {
+	e, sessionID, _, local, peers, err := c.rdpPeers()
+	if err != nil || e != ticket.engine || sessionID != ticket.sessionID || local != ticket.local {
 		return false
 	}
 	for _, p := range peers {
@@ -271,7 +283,7 @@ func (c *Core) handleRDPVerify(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "mesh_reconnecting", "reason": "mesh_reconnecting"})
 		return
 	}
-	valid := err == nil && current.permitsPort(port) && current.engine == ticket.engine && current.context == ticket.context &&
+	valid := err == nil && current.permitsPort(port) && current.engine == ticket.engine && current.sessionID == ticket.sessionID && current.context == ticket.context &&
 		current.local == ticket.local && current.peer == ticket.peer && current.pin == ticket.pin &&
 		subtle.ConstantTimeCompare([]byte(strings.ToLower(in.Pin)), []byte(ticket.pin)) == 1
 	if !valid {

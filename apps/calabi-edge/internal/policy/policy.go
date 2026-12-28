@@ -6,10 +6,11 @@
 // and enforces it at the listener accept path, so a tampered client cannot
 // strip its own restrictions.
 //
-// Fail-open contract: a malformed config_json yields a nil Policy (allow all)
-// — we never break legitimate traffic because of our own parse error. The
-// authoritative validation lives at the WRITE path (bff-console rejects bad
-// CIDRs on save); Parse here is the lenient read side.
+// Leniency: individual malformed CIDR entries are skipped — the authoritative
+// validation lives at the WRITE path (bff-console rejects them on save). A LOGIN
+// is the exception: when one is asked for and cannot be performed, or when
+// config_json cannot be read at all, HTTP/HTTPS visitors are refused rather than
+// let in (see Unavailable and LoginUnavailable).
 //
 // This file holds the always-present access-control features: IP access control
 // (allow/deny CIDR) and HTTP Basic auth. The optional advanced features
@@ -89,8 +90,9 @@ type rawBasicUser struct {
 //
 // Returns (nil, nil) when there is no actionable policy (empty blob, or a
 // security block with no rules) — callers treat nil as allow-all. Returns
-// (nil, err) only when config_json itself is not valid JSON; the caller should
-// log and fall back to allow-all (fail-open). Individual malformed CIDR /
+// (nil, err) only when config_json itself cannot be decoded; the caller must not
+// read that as "no policy" — install Unavailable(), or keep the policy it already
+// has. Individual malformed CIDR /
 // IP entries are skipped (they were already rejected at the write path); a
 // skipped allow entry only ever makes the policy MORE restrictive, never less.
 func Parse(configJSON string) (*Policy, error) {

@@ -112,6 +112,8 @@ type Client struct {
 	device *DeviceCredential
 	// platformDevice is set once the platform has registered this key.
 	platformDevice *PlatformDeviceKey
+	// serverClose hears that the edge ended one proxy (OnServerClose).
+	serverClose func(proxyID, reason string)
 
 	// lastInbound is the unix-nano time of the last frame READ from the edge.
 	//
@@ -330,6 +332,9 @@ func (c *Client) Handshake(ctx context.Context) error {
 	}
 	if platformDevice != nil {
 		hello.Features = append(hello.Features, proto.FeaturePlatformDeviceProof)
+	}
+	if c.serverClose != nil {
+		hello.Features = append(hello.Features, proto.FeatureServerClose)
 	}
 	if err := c.ctrl.WritePayload(proto.FrameHello, hello); err != nil {
 		return fmt.Errorf("send HELLO: %w", err)
@@ -563,6 +568,12 @@ func (c *Client) CloseTunnel(proxyID, reason string) error {
 	})
 }
 
+// OnServerClose has fn called when the edge ends one of this session's proxies
+// and keeps the others. Set it before Handshake, which tells the edge that this
+// client can take that. fn runs on the dispatch loop: it must not wait for the
+// edge.
+func (c *Client) OnServerClose(fn func(proxyID, reason string)) { c.serverClose = fn }
+
 // Run starts the heartbeat + dispatch loops and blocks until ctx is done
 // or the control stream closes.
 //
@@ -674,6 +685,12 @@ func (c *Client) Run(ctx context.Context, proxiesByID func(string) (Tunnel, bool
 
 		case proto.FrameConfigPush:
 			c.handleConfigPush(ctx, f.Payload)
+
+		case proto.FrameCloseProxy:
+			var req proto.CloseProxyRequest
+			if err := proto.Unmarshal(f.Payload, &req); err == nil && c.serverClose != nil {
+				c.serverClose(req.ProxyID, req.Reason)
+			}
 
 		case proto.FramePong:
 			// no-op

@@ -35,6 +35,12 @@ func remoteLoginFor(self *Node, peers []*Node, doc *ACLPolicy) map[int64]RemoteL
 
 func remoteLoginPorts(src, dst *Node, doc *ACLPolicy) []uint32 {
 	service, standard := meshproto.RemoteLoginService(dst.OS)
+	// macOS remote control is limited to the owner's own devices in phase 1:
+	// own devices reach the agent through the
+	// same-owner list on the receiving side, never through an account grant.
+	if dst.OS == "darwin" {
+		return nil
+	}
 	if doc == nil || standard == 0 || src.OwnerUserID <= 0 || sameOwner(src, dst) || src.SignedOut || dst.SignedOut ||
 		!src.Approved || !dst.Approved || src.Disabled || dst.Disabled ||
 		(dst.BlockIncoming != nil && *dst.BlockIncoming) {

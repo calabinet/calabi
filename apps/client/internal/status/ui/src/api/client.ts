@@ -98,6 +98,9 @@ async function getLocalToken(force = false): Promise<string> {
   return fetchLocalToken();
 }
 
+/** The daemon's current local token, fetched fresh: the Mac remote WebSocket proves itself with it. */
+export const freshLocalToken = () => getLocalToken(true);
+
 // Low-level fetch wrapper for write requests.
 async function writeRequest(
   method: "POST" | "PUT" | "DELETE",
@@ -568,7 +571,71 @@ export const api = {
         body: JSON.stringify({ secret }),
       }),
     ),
+
+  macRemoteStatus: async (): Promise<MacRemoteStatus | null> => {
+    const r = await fetchResponse("/v1/mac-remote");
+    if (r.status === 404) return null;
+    return jsonOrThrow<MacRemoteStatus>(r);
+  },
+  macRemoteSetEnabled: async (enabled: boolean): Promise<MacRemoteStatus> =>
+    jsonOrThrow<MacRemoteStatus>(
+      await writeRequest("POST", enabled ? "/v1/mac-remote/enable" : "/v1/mac-remote/disable"),
+    ),
+  macRemoteSetLoginWindow: async (enabled: boolean): Promise<MacRemoteStatus> =>
+    jsonOrThrow<MacRemoteStatus>(
+      await writeRequest("POST", enabled ? "/v1/mac-remote/enable-login" : "/v1/mac-remote/disable-login"),
+    ),
+  macRemotePermissions: async (): Promise<MacRemotePermissions> =>
+    jsonOrThrow<MacRemotePermissions>(await fetchResponse("/v1/mac-remote/permissions")),
+  macRemoteRequestPermissions: async (): Promise<MacRemotePermissions> =>
+    jsonOrThrow<MacRemotePermissions>(await writeRequest("POST", "/v1/mac-remote/permissions/request")),
+  macRemoteOpenSettings: async (
+    pane: "screen-recording" | "accessibility" | "input-monitoring" | "screen-sharing",
+  ): Promise<void> => {
+    await jsonOrThrow(await writeRequest("POST", `/v1/mac-remote/permissions/open?pane=${encodeURIComponent(pane)}`));
+  },
+  winRemoteStatus: async (): Promise<WinRemoteStatus | null> => {
+    const r = await fetchResponse("/v1/win-remote");
+    if (r.status === 404) return null;
+    return jsonOrThrow<WinRemoteStatus>(r);
+  },
+  winRemoteSetEnabled: async (enabled: boolean): Promise<WinRemoteStatus> =>
+    jsonOrThrow<WinRemoteStatus>(
+      await writeRequest("POST", enabled ? "/v1/win-remote/enable" : "/v1/win-remote/disable"),
+    ),
 };
+
+export type MacPermState = "granted" | "missing" | "unknown";
+
+export interface MacRemotePermissions {
+  screen_recording: MacPermState;
+  input_monitoring: MacPermState;
+  accessibility: MacPermState;
+  os?: string;
+  checked_at?: number;
+}
+
+export interface MacRemoteStatus {
+  supported: boolean;
+  enabled: boolean;
+  state: string;
+  permissions?: MacRemotePermissions;
+  unsupported_reason?: string;
+  problem?: string;
+  login_window?: boolean;
+  screen_sharing?: string;
+}
+
+export interface WinRemoteStatus {
+  supported: boolean;
+  unsupported_reason?: string;
+  enabled: boolean;
+  state: string;
+  controller?: { name: string; addr: string; since: number };
+  last_end?: string;
+  last_end_at?: number;
+  problem?: string;
+}
 
 // /v1/console/state — see the daemon's internal/status/console_unlock.go.
 export interface ConsoleState {

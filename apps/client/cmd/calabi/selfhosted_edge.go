@@ -70,13 +70,13 @@ func deviceCredential(grant []byte, key mesh.PrivateKey) session.DeviceCredentia
 	return session.DeviceCredential{Grant: grant, NodeKey: key.Public(), NodePriv: key}
 }
 
-// grantRenewDelay is when to renew a grant expiring at expiry: with a third of
-// its life left (20 minutes of an hour's grant), so a coordinator that is
-// briefly away does not cost the session. Never sooner than a second: a grant
+// grantRenewDelay is when to renew a grant expiring at expiry: with half its
+// life left (5 minutes of a 10-minute grant), so a coordinator that is away for
+// a few minutes does not cost the session. Never sooner than a second: a grant
 // handed out already expired must not spin the loop.
 func grantRenewDelay(now, expiry time.Time) time.Duration {
 	left := expiry.Sub(now)
-	return max(left-left/3, time.Second)
+	return max(left/2, time.Second)
 }
 
 // grantRetryDelay is how soon to try again after a renewal failed: every

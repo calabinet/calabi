@@ -183,6 +183,11 @@
     "viewSourceRecords": "関連する送信履歴を表示",
     "sourceInUseTitle": "ファイルはタスクで使用中です",
     "removeSourceConfirm": "送信リストから削除しますか？元のファイルは残ります。",
+    "removeSelected": "選択項目を削除 ({{count}})",
+    "removeSelectedConfirm": "選択した {{count}} 件のローカル履歴またはキャッシュファイルを削除しますか？別の場所に保存したファイルは残ります。",
+    "removeSourcesConfirm": "選択した {{count}} 件のファイルを送信リストから削除しますか？元のファイルは残ります。",
+    "removeSourcesPartialConfirm": "{{count}} 件のファイルを送信リストから削除しますか？送信タスクで使用中の {{inUse}} 件は残ります。元のファイルは残ります。",
+    "removePartialFailed": "{{removed}} 件を削除しましたが、{{failed}} 件の削除に失敗しました。",
     "receivingRestoreError": "受信を復元できませんでした。診断ログを確認して再試行してください。",
     "service": {
       "entryHint": "ファイルを管理するには、このブラウザーをペアリングしてください。デーモンのコンソールにアクセスできても、ファイルの権限は付与されません。",
@@ -476,7 +481,7 @@
     "onThisMachine": "このクライアントに {{count}} 件",
     "localInfo": "ローカル情報",
     "clientVersion": "クライアントバージョン",
-    "edgeNode": "エッジノード",
+    "edgeNode": "エンドポイントノード",
     "justStarted": "起動したばかり",
     "notifReconnectingTitle": "Calabi daemon が再接続中です",
     "notifReconnectingBody": "エッジノードとのセッションが切断されました。自動的に再接続しています。",
@@ -973,7 +978,7 @@
     "wrongSecret": "シークレットが一致しません。",
     "throttled": "試行回数が多すぎます。{{seconds}} 秒後にもう一度お試しください。",
     "failed": "コンソールのロックを解除できませんでした。もう一度お試しください。",
-    "where": "コンソールが自身のマシン以外で待ち受けている場合、daemon は起動時にこのシークレットをログに出力します（コンテナの場合は docker logs）。daemon のデータディレクトリにある console-secret ファイルにも保存されており、CALABI_STATUS_SECRET で任意の値を指定することもできます。",
+    "where": "自動生成されたロック解除シークレットはデーモンのデータディレクトリにある console-secret から確認できます。CALABI_STATUS_SECRET で独自の値を設定できます。",
     "unavailable": "このコンソールは同じマシンからのアクセスのみ受け付けます。そのマシン上で開くか、リモートアクセスを許可するには daemon にロック解除シークレット（CALABI_STATUS_SECRET）を設定してください。"
   },
   "logs": {

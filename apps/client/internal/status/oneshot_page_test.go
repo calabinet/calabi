@@ -37,7 +37,15 @@ func oneShotServer(t *testing.T) *Server {
 
 func TestOneShotIndexIsNotTheSPA(t *testing.T) {
 	rr := httptest.NewRecorder()
-	oneShotServer(t).handleIndex(rr, httptest.NewRequest("GET", "/", nil))
+	srv := oneShotServer(t)
+	remote := httptest.NewRecorder()
+	srv.handleIndex(remote, httptest.NewRequest("GET", "/", nil))
+	if remote.Code != http.StatusUnauthorized {
+		t.Fatal("remote fallback exposed tunnel details")
+	}
+	req := httptest.NewRequest("GET", "http://127.0.0.1:7400/", nil)
+	req.RemoteAddr = thisMachine
+	srv.handleIndex(rr, req)
 
 	if rr.Code != http.StatusOK {
 		t.Fatalf("GET /: got %d, want 200", rr.Code)

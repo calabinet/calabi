@@ -12,6 +12,8 @@ import { api } from "../api/client";
 import { fileTargets } from "../lib/fileTargets";
 import { fileRecords, fileRecordMatches, fileRequests, fileJobState, fileJobSummary, fileRecordTime, fileRecordDisplayTime, formatFileTimestamp, type FileRecord } from "../lib/fileRecords";
 import { fileErrorKey, fileJobErrorKey } from "../lib/fileErrors";
+import { mergeFileSnapshot } from "../lib/fileSnapshot";
+import { partitionSourcesForRemoval, removableRecordAction, runBatchRemove, type FileRemoveAction } from "../lib/fileBatchRemove";
 import "../styles/files.css";
 import FileBrowser from "./FileBrowser";
 
@@ -40,6 +42,8 @@ export function FileTransfers({ blockIncoming }: { blockIncoming?: boolean }) {
   const hint = location.state?.fileTarget as { key: string; name: string; ip: string } | undefined;
   const [peer, setPeer] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
+  const [selectedRecords, setSelectedRecords] = useState<string[]>([]);
+  const [batchRemoving, setBatchRemoving] = useState(false);
   const [composing, setComposing] = useState(!!deviceKey);
   const [search, setSearch] = useState("");
   const [direction, setDirection] = useState("all");
@@ -61,12 +65,45 @@ export function FileTransfers({ blockIncoming }: { blockIncoming?: boolean }) {
   useEffect(() => { if (reviewRequest === "1") { setSearch(""); setDirection("incoming"); } }, [reviewRequest, location.key]);
   const pickBefore = useRef<Set<string> | null>(null);
   const mesh = useQuery({ queryKey: web ? ["file-web-mesh", context?.session] : ["mesh"], queryFn: () => web ? fileWebRequest<Awaited<ReturnType<typeof api.mesh>>>("mesh") : api.mesh(), enabled: support.data === true, refetchInterval: 3000, retry: false });
-  const query = useQuery({ queryKey: fileQueryKey, queryFn: () => fileAction({ action: "snapshot" }), enabled: support.data === true, refetchInterval: 1000, retry: false });
+  const mutation = useMutation({ mutationFn: (action: Record<string, unknown>) => fileAction(action), onSuccess: snapshot => qc.setQueryData<FileSnapshot>(fileQueryKey, previous => mergeFileSnapshot(previous, snapshot)), onError: (err: Error) => message.error(errorText(err.message)) });
+  const busy = mutation.isPending || batchRemoving;
+  const query = useQuery({
+    queryKey: fileQueryKey,
+    queryFn: async () => {
+      try {
+        return await fileAction({ action: "snapshot" });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        const cached = qc.getQueryData<FileSnapshot>(fileQueryKey);
+        if (cached && /local file agent is busy/i.test(msg)) return cached;
+        throw err;
+      }
+    },
+    enabled: support.data === true,
+    refetchInterval: busy ? false : 1000,
+    retry: false,
+  });
   const data = query.data;
-  const mutation = useMutation({ mutationFn: (action: Record<string, unknown>) => fileAction(action), onSuccess: snapshot => qc.setQueryData(fileQueryKey, snapshot), onError: (err: Error) => message.error(errorText(err.message)) });
-  const busy = mutation.isPending;
   const run = (action: string, args: Record<string, unknown> = {}) => mutation.mutate({ action, ...args });
   const state = (s: string) => t(`files.states.${s}`, { defaultValue: s });
+  const executeBatchRemove = async (actions: FileRemoveAction[], onDone?: () => void) => {
+    if (!actions.length) return;
+    setBatchRemoving(true);
+    try {
+      const outcome = await runBatchRemove(actions, action => fileAction(action));
+      if (outcome.snapshot) {
+        qc.setQueryData<FileSnapshot>(fileQueryKey, previous => mergeFileSnapshot(previous, outcome.snapshot!));
+      }
+      if (outcome.failed > 0 && outcome.removed > 0) {
+        message.warning(t("files.removePartialFailed", { removed: outcome.removed, failed: outcome.failed }));
+      } else if (outcome.failed > 0 && outcome.firstError) {
+        message.error(errorText(outcome.firstError.message));
+      }
+      onDone?.();
+    } finally {
+      setBatchRemoving(false);
+    }
+  };
   const remove = (action: string, id: string) => {
     if (action === "forget_source" && (data?.jobs || []).some(job => job.sources?.includes(id))) {
       const name = data?.sources?.find(source => source.id === id)?.name || "";
@@ -98,6 +135,15 @@ export function FileTransfers({ blockIncoming }: { blockIncoming?: boolean }) {
   useEffect(() => {
     if (!data) return;
     setSelected(previous => previous.filter(id => data.sources.some(source => source.id === id)));
+    const removableKeys = new Set(
+      fileRecords(data)
+        .filter(row => removableRecordAction(row) !== undefined)
+        .map(row => row.key),
+    );
+    setSelectedRecords(previous => {
+      const next = previous.filter(key => removableKeys.has(key));
+      return next.length === previous.length ? previous : next;
+    });
     if (pickBefore.current && !data.preparing) {
       const before = pickBefore.current;
       setSelected(previous => [...new Set([...previous, ...data.sources.filter(source => !before.has(source.id)).map(source => source.id)])]);
@@ -148,7 +194,7 @@ export function FileTransfers({ blockIncoming }: { blockIncoming?: boolean }) {
     const progress = preparation?.phase === "hashing" ? percent(preparation.bytes, preparation.size) : percent(summary?.offset ?? transfer.offset, summary?.size ?? transfer.size);
     const showProgress = !!preparation && preparation.phase === "hashing" || active && job?.state !== "cancelled" && status !== "connecting" && status !== "waiting";
     const timestamp = formatFileTimestamp(fileRecordDisplayTime(row));
-    return { key: row.key, created: fileRecordTime(row), direction: directionBadge(outgoing), file: <div className="files-task-file">
+    return { key: row.key, created: fileRecordTime(row), removable: removableRecordAction(row), direction: directionBadge(outgoing), file: <div className="files-task-file">
       <span className="files-file-icon"><MeshGlyph name={batchFiles ? "transfer" : fileGlyph(name)} /></span><div className="files-task-description">
         {batchFiles ? <div className="files-batch-list">{batchFiles.map((file, index) => <div className="files-batch-file" key={`${index}/${file.id}`}><MeshGlyph name={fileGlyph(file.name)} /><div><Typography.Text className="files-task-name">{file.name || t("files.unnamed")}</Typography.Text><Typography.Text type="secondary" className="files-secondary">{bytes(file.size)}</Typography.Text></div></div>)}</div> : <Typography.Text className="files-task-name">{name}</Typography.Text>}
         <div className="files-task-context">{directionBadge(outgoing)}<span className="files-task-peer">{t(outgoing ? "files.toPeer" : "files.fromPeer", { device: label })}</span>{label !== ip && <span className="files-peer-ip">{ip}</span>}{timestamp && <time className="files-task-time" dateTime={new Date(fileRecordDisplayTime(row)).toISOString()} title={timestamp.full}>{timestamp.short}</time>}</div>
@@ -185,6 +231,7 @@ export function FileTransfers({ blockIncoming }: { blockIncoming?: boolean }) {
     return {
       key: `request/${request.key}`,
       created,
+      removable: undefined as FileRemoveAction | undefined,
       file: <div className="files-task-file"><span className="files-file-icon"><MeshGlyph name="inbox" /></span><div className="files-task-description">
         {request.waiting.map(row => <Typography.Text key={row.transfer.id} className="files-task-name">{row.transfer.name}</Typography.Text>)}
         <div className="files-task-context">{directionBadge(false)}<span className="files-task-peer">{t("files.fromPeer", { device: peerName(first.ip, first.device_key) })}</span>{peerName(first.ip, first.device_key) !== first.ip && <span className="files-peer-ip">{first.ip}</span>}{timestamp && <time className="files-task-time" dateTime={new Date(created).toISOString()} title={timestamp.full}>{timestamp.short}</time>}</div>
@@ -194,6 +241,41 @@ export function FileTransfers({ blockIncoming }: { blockIncoming?: boolean }) {
     };
   });
   const rows = [...(direction !== "outgoing" ? waitingRows.map(row => ({ ...row, direction: directionBadge(false) })) : []), ...visible.map(task)];
+  const selectedRemovableRows = rows.filter(row => row.removable && selectedRecords.includes(row.key));
+  const removeSelectedRecords = () => {
+    const actions = selectedRemovableRows.map(row => row.removable!);
+    if (!actions.length) return;
+    const keysToClear = new Set(selectedRemovableRows.map(row => row.key));
+    Modal.confirm({
+      title: t("files.remove"),
+      content: t("files.removeSelectedConfirm", { count: actions.length }),
+      okButtonProps: { danger: true },
+      onOk: () => executeBatchRemove(actions, () => setSelectedRecords(previous => previous.filter(key => !keysToClear.has(key)))),
+    });
+  };
+  const removeSelectedSources = () => {
+    if (!selectedFiles.length) return;
+    const { removable, inUse } = partitionSourcesForRemoval(selectedFiles, data?.jobs);
+    if (!removable.length) {
+      const name = inUse.length === 1 ? inUse[0].name : "";
+      Modal.info({
+        title: t("files.sourceInUseTitle"),
+        content: t("files.errors.sourceInUse"),
+        closable: true,
+        okText: t("files.viewSourceRecords"),
+        onOk: () => { setComposing(false); setDirection("outgoing"); setSearch(name); },
+      });
+      return;
+    }
+    Modal.confirm({
+      title: t("files.remove"),
+      content: inUse.length
+        ? t("files.removeSourcesPartialConfirm", { count: removable.length, inUse: inUse.length })
+        : t("files.removeSourcesConfirm", { count: removable.length }),
+      okButtonProps: { danger: true },
+      onOk: () => executeBatchRemove(removable.map(source => ({ action: "forget_source" as const, id: source.id }))),
+    });
+  };
 
   return <div ref={center} className={`files-center${compact ? " files-center-compact" : ""}`}>
     <Modal title={t("files.web.choose")} open={!!catalog} onCancel={() => setCatalog(null)} okText={t("files.choose")} confirmLoading={busy} okButtonProps={{ disabled: !serverSelection.length }} onOk={async () => { const previous=new Set(data?.sources.map(s=>s.id)||[]); const snapshot=await mutation.mutateAsync({action:"web_stage",names:serverSelection}).catch(()=>null); if(snapshot){setSelected(old=>[...new Set([...old,...snapshot.sources.filter(s=>!previous.has(s.id)).map(s=>s.id)])]);setCatalog(null);} }}>
@@ -226,8 +308,14 @@ export function FileTransfers({ blockIncoming }: { blockIncoming?: boolean }) {
     {mesh.error && !data?.unavailable_reason && <Alert type="warning" message={t("files.devicesError")} action={<Button onClick={() => mesh.refetch()}>{t("files.retry")}</Button>} />}
     {data?.identity?.needs_repair && <Alert type="warning" message={t("files.identityUnavailable")} action={!web && <Button onClick={() => maintain("reset")}>{t("files.identityReset")}</Button>} />}
     {data && <>
-      <div className="list-toolbar"><Segmented aria-label={t("files.direction")} value={direction} onChange={value => setDirection(String(value))} options={[{ value: "all", label: t("files.filters.all") }, { value: "incoming", label: t("files.incoming"), icon: <MeshGlyph name="inbox" /> }, { value: "outgoing", label: t("files.outgoing"), icon: <MeshGlyph name="upload" /> }]} /><ListSearch placeholder={t("listSearch.files")} value={search} onChange={setSearch} /></div>
-      <Table className="files-records" tableLayout="fixed" size="middle" rowKey="key" dataSource={[...rows].sort((a, b) => (b.created || 0) - (a.created || 0) || a.key.localeCompare(b.key))} pagination={{ pageSize: 20, showSizeChanger: false }} locale={{ emptyText: t(search.trim() ? "listSearch.noMatches" : "files.emptyRecords") }} columns={[
+      <div className="list-toolbar">
+        <Segmented aria-label={t("files.direction")} value={direction} onChange={value => setDirection(String(value))} options={[{ value: "all", label: t("files.filters.all") }, { value: "incoming", label: t("files.incoming"), icon: <MeshGlyph name="inbox" /> }, { value: "outgoing", label: t("files.outgoing"), icon: <MeshGlyph name="upload" /> }]} />
+        <div className="files-list-toolbar-right">
+          {selectedRemovableRows.length > 0 && <Button danger size="small" icon={<MeshGlyph name="trash" />} disabled={busy} onClick={removeSelectedRecords}>{t("files.removeSelected", { count: selectedRemovableRows.length })}</Button>}
+          <ListSearch placeholder={t("listSearch.files")} value={search} onChange={setSearch} />
+        </div>
+      </div>
+      <Table className="files-records" tableLayout="fixed" size="middle" rowKey="key" dataSource={[...rows].sort((a, b) => (b.created || 0) - (a.created || 0) || a.key.localeCompare(b.key))} rowSelection={{ columnWidth: 36, selectedRowKeys: selectedRecords, onChange: keys => setSelectedRecords(keys.map(String)), getCheckboxProps: row => ({ disabled: !row.removable || busy }) }} pagination={{ pageSize: 20, showSizeChanger: false }} locale={{ emptyText: t(search.trim() ? "listSearch.noMatches" : "files.emptyRecords") }} columns={[
         { title: t("files.fileAndDevice"), dataIndex: "file", key: "file", className: "files-record-file" },
         { title: t("files.transferProgress"), dataIndex: "progress", key: "progress", width: "35%", className: "files-record-progress" },
         { title: t("files.actions"), dataIndex: "actions", key: "actions", width: 160, className: "files-record-actions", align: "right" },
@@ -242,10 +330,15 @@ export function FileTransfers({ blockIncoming }: { blockIncoming?: boolean }) {
         <div className="files-picker"><MeshGlyph name="upload" /><Typography.Text>{t("files.selectHint")}</Typography.Text><Button icon={<MeshGlyph name="plus" />} loading={busy || data?.preparing} disabled={!data?.available} onClick={chooseFiles}>{t("files.choose")}</Button><Typography.Text type="secondary">{t("files.maxBatch")}</Typography.Text></div>
         {data?.preparing && <Button onClick={() => run("cancel_preparing")}>{t("files.cancelPreparation")}</Button>}
         {data?.preparation_error && <Alert type="error" message={errorText(data.preparation_error)} />}
-        {!!data?.sources.length && <Table<FileSource> className="files-source-table" tableLayout="fixed" size="middle" rowKey="id" pagination={false} dataSource={data.sources} rowSelection={{ columnWidth: 32, selectedRowKeys: selected, onChange: keys => setSelected(keys.map(String)) }} columns={[
-          { title: t("files.name"), dataIndex: "name", render: (name, source) => <span className="files-source-file"><MeshGlyph name={fileGlyph(name)} /><span className="files-source-description"><span className="files-source-name">{name}</span><span className="files-source-size">{bytes(source.size)}</span></span></span> },
-          { title: t("files.actions"), key: "actions", width: 48, align: "right", render: (_, source) => <Tooltip title={t("files.remove")}><Button type="text" aria-label={t("files.removeFile", { name: source.name })} icon={<MeshGlyph name="close" />} disabled={busy || data.preparing} onClick={() => remove("forget_source", source.id)} /></Tooltip> },
-        ]} />}
+        {!!data?.sources.length && <div>
+          {selectedFiles.length > 0 && <div className="files-source-toolbar">
+            <Button size="small" type="text" danger icon={<MeshGlyph name="trash" />} disabled={busy || data.preparing} onClick={removeSelectedSources}>{t("files.removeSelected", { count: selectedFiles.length })}</Button>
+          </div>}
+          <Table<FileSource> className="files-source-table" tableLayout="fixed" size="middle" rowKey="id" pagination={false} dataSource={data.sources} rowSelection={{ columnWidth: 32, selectedRowKeys: selected, onChange: keys => setSelected(keys.map(String)) }} columns={[
+            { title: t("files.name"), dataIndex: "name", render: (name, source) => <span className="files-source-file"><MeshGlyph name={fileGlyph(name)} /><span className="files-source-description"><span className="files-source-name">{name}</span><span className="files-source-size">{bytes(source.size)}</span></span></span> },
+            { title: t("files.actions"), key: "actions", width: 48, align: "right", render: (_, source) => <Tooltip title={t("files.remove")}><Button type="text" aria-label={t("files.removeFile", { name: source.name })} icon={<MeshGlyph name="close" />} disabled={busy || data.preparing} onClick={() => remove("forget_source", source.id)} /></Tooltip> },
+          ]} />
+        </div>}
 
       </Space>
     </Drawer>

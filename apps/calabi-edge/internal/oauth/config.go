@@ -21,6 +21,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"net/mail"
 	"strconv"
 	"strings"
 	"time"
@@ -57,7 +58,7 @@ func New(provider, clientID, clientSecret string, allowEmails, allowDomains []st
 	if strings.TrimSpace(clientID) == "" || strings.TrimSpace(clientSecret) == "" {
 		return nil, errors.New("oauth: client_id and client_secret are required")
 	}
-	sum := sha256.Sum256([]byte(clientSecret + "|calabi-oauth-cookie-v1"))
+	sum := sha256.Sum256([]byte(clientSecret + "|calabi-oauth-v2|" + provider + "|" + strings.TrimSpace(clientID)))
 	return &Config{
 		provider:     provider,
 		clientID:     strings.TrimSpace(clientID),
@@ -89,7 +90,8 @@ func lowerSet(in []string) map[string]bool {
 // Empty lists mean "any successfully-authenticated user" (just require login).
 func (c *Config) emailAllowed(email string) bool {
 	email = strings.ToLower(strings.TrimSpace(email))
-	if email == "" {
+	addr, err := mail.ParseAddress(email)
+	if err != nil || addr.Address != email || strings.ContainsAny(email, "/\\|") {
 		return false
 	}
 	if len(c.allowEmails) == 0 && len(c.allowDomains) == 0 {
@@ -104,6 +106,15 @@ func (c *Config) emailAllowed(email string) bool {
 		}
 	}
 	return false
+}
+
+// Bind both credentials to the endpoint without mutating the shared policy.
+func (c *Config) forHost(host string) *Config {
+	clone := *c
+	mac := hmac.New(sha256.New, c.cookieKey)
+	mac.Write([]byte(strings.ToLower(host)))
+	clone.cookieKey = mac.Sum(nil)
+	return &clone
 }
 
 // ---- signed tokens (session cookie + OAuth state) ------------------------
@@ -138,7 +149,7 @@ func verifyToken(key []byte, token string) (string, bool) {
 // issueSessionCookie builds the signed session token for an allowed email.
 func (c *Config) issueSessionCookie(email string, now time.Time) string {
 	payload := email + "|" + strconv.FormatInt(now.Add(sessionTTL).Unix(), 10)
-	return signToken(c.cookieKey, payload)
+	return signToken(c.cookieKey, "session:v2:"+payload)
 }
 
 // validSession reports whether the visitor's Cookie header carries a valid,
@@ -149,6 +160,10 @@ func (c *Config) validSession(cookieHeader string, now time.Time) bool {
 		return false
 	}
 	payload, ok := verifyToken(c.cookieKey, tok)
+	if !ok {
+		return false
+	}
+	payload, ok = strings.CutPrefix(payload, "session:v2:")
 	if !ok {
 		return false
 	}
@@ -201,12 +216,16 @@ func safeReturnPath(p string) string {
 // (CSRF protection + post-login redirect target), valid for stateTTL.
 func (c *Config) issueState(origPath string, now time.Time) string {
 	payload := safeReturnPath(origPath) + "|" + strconv.FormatInt(now.Add(stateTTL).Unix(), 10)
-	return signToken(c.cookieKey, payload)
+	return signToken(c.cookieKey, "state:v2:"+payload)
 }
 
 // verifyState validates the state and returns the original path to redirect to.
 func (c *Config) verifyState(state string, now time.Time) (string, bool) {
 	payload, ok := verifyToken(c.cookieKey, state)
+	if !ok {
+		return "", false
+	}
+	payload, ok = strings.CutPrefix(payload, "state:v2:")
 	if !ok {
 		return "", false
 	}
@@ -218,9 +237,7 @@ func (c *Config) verifyState(state string, now time.Time) (string, bool) {
 	if err != nil || now.Unix() >= exp {
 		return "", false
 	}
-	// Sanitized on the way out as well as in: a state minted by an older build
-	// (they stay valid for stateTTL across a restart) can still carry a hostile
-	// target, and this is the side that actually becomes a Location header.
+	// Validate again at the redirect boundary.
 	return safeReturnPath(origPath), true
 }
 

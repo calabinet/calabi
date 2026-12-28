@@ -1,0 +1,10 @@
+{
+  "generation": 1,
+  "interval_ms": 1000,
+  "received_frames": 60,
+  "decoded_frames": 60,
+  "rendered_frames": 60,
+  "decode_p95_us": 4200,
+  "queue_depth": 1,
+  "dropped_frames": 0
+}

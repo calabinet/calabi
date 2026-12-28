@@ -51,6 +51,8 @@ type Proxy struct {
 	Name       string
 	Listener   io.Closer
 	TunnelID   int64
+	// AutoName: the edge picked the domain or port.
+	AutoName bool
 
 	// ClaimTunnelID, when non-zero, signals that this NEW_PROXY is the
 	// client's claim on an already-existing tunnel-svc row (created by
@@ -118,6 +120,13 @@ func (p *Proxy) SetBandwidthLimit(sustainedBps, peakBps int64) {
 // applier on a live edit.
 func (p *Proxy) SetPolicy(pol *policy.Policy) { p.secPolicy.Store(pol) }
 
+// SwapPolicy installs next only if old is still the current policy, and reports
+// whether it did. For a caller that spent time preparing next (fetching a login
+// secret) while a newer edit may have been installed.
+func (p *Proxy) SwapPolicy(old, next *policy.Policy) bool {
+	return p.secPolicy.CompareAndSwap(old, next)
+}
+
 // LoadPolicy returns the current security policy (nil = allow all). Listeners
 // call this once per visitor accept; the returned *Policy's methods are
 // nil-safe so callers don't need a nil guard.
@@ -162,9 +171,15 @@ type Session struct {
 	// grants is set when this session authenticated by a coordinator grant
 	// (grantauth.go): grantNode is the node key it proved, and grantExpiry,
 	// under mu, is when it must have presented a newer grant.
-	grants      GrantAuth
-	grantNode   meshproto.NodeKey
-	grantExpiry time.Time
+	grants       GrantAuth
+	grantNode    meshproto.NodeKey
+	grantMeshnet int64
+	grantDomains bool // the grant says that names belong to devices
+	grantExpiry  time.Time
+
+	// takesServerClose: the client can lose one proxy and keep the others
+	// (proto.FeatureServerClose). Set once, at the handshake.
+	takesServerClose bool
 
 	logger *slog.Logger
 	mux    *yamux.Session
@@ -410,10 +425,17 @@ func (s *Session) RegisterProxy(p *Proxy) bool {
 // returns an error (port collision detected at DB level), we tear the
 // freshly-registered proxy back out so it can't take traffic and so the
 // session-end defer doesn't try to OnProxyClosed it.
-func (s *Session) UnregisterProxy(id string) {
+func (s *Session) UnregisterProxy(id string) { s.takeProxy(id) }
+
+// takeProxy removes a proxy from the table and returns it, nil if it is not (or
+// no longer) there. Whoever gets it tears it down, so that a client closing it,
+// a lost name and the end of the session do not release its port twice.
+func (s *Session) takeProxy(id string) *Proxy {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	p := s.proxies[id]
 	delete(s.proxies, id)
+	return p
 }
 
 // OrgID returns the numeric org this session belongs to, or 0 when it cannot

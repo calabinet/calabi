@@ -55,9 +55,12 @@ import { sshErrorKey } from "../api/ssh";
 import { fileTargets } from "../lib/fileTargets";
 import { fileRecords, fileRecordMatches } from "../lib/fileRecords";
 import { fileErrorKey } from "../lib/fileErrors";
+import { mergeFileSnapshot } from "../lib/fileSnapshot";
 import { nativeAssist } from "../components/AssistSession";
 import ListSearch from "../components/ListSearch";
 import MeshGlyph, { deviceGlyph } from "../components/MeshGlyph";
+import MacRemoteSettings from "../components/MacRemoteSettings";
+import WinRemoteSettings from "../components/WinRemoteSettings";
 import MeshReceptionLink, { fileReceptionState, receptionControl } from "../components/MeshReceptionLink";
 import "../styles/mesh-center.css";
 import {
@@ -197,12 +200,28 @@ export default function Mesh() {
   // for the case where you came from `wg show` or a log line.
   const [peerQuery, setPeerQuery] = useState("");
   const [connectionKey, setConnectionKey] = useState("");
-  const files = useQuery({ queryKey: ["user-files"], queryFn: () => fileAction({ action: "snapshot" }), enabled: fileSupport.data === true && hasNativeFiles(), refetchInterval: 1000, retry: false });
+  const files = useQuery({
+    queryKey: ["user-files"],
+    queryFn: async () => {
+      try {
+        return await fileAction({ action: "snapshot" });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        const cached = qc.getQueryData<FileSnapshot>(["user-files"]);
+        if (cached && /local file agent is busy/i.test(msg)) return cached;
+        throw err;
+      }
+    },
+    enabled: fileSupport.data === true && hasNativeFiles(),
+    // When the Files tab is active, FileTransfers owns the 1s poll and pauses it during modal pick/save dialogs.
+    refetchInterval: tab === "files" ? false : 1000,
+    retry: false,
+  });
   const assistSupported = nativeAssist() && !!files.data?.assist_supported;
   const reception = useMutation({
     mutationFn: ({ kind, enabled }: { kind: keyof typeof receptionControl; enabled: boolean }) =>
       fileAction({ action: kind === "assist" ? "assist_receiving" : "receiving", enabled }),
-    onSuccess: snapshot => qc.setQueryData(["user-files"], snapshot),
+    onSuccess: snapshot => qc.setQueryData<FileSnapshot>(["user-files"], previous => mergeFileSnapshot(previous, snapshot)),
     onSettled: () => qc.invalidateQueries({ queryKey: ["user-files"] }),
     onError: (e, { kind }) => message.error(kind === "assist"
       ? (e as Error).message : t(`files.errors.${fileErrorKey((e as Error).message)}`)),
@@ -369,7 +388,10 @@ export default function Mesh() {
   const orgMismatch = meshOrgID > 0 && activeOrgID > 0 && meshOrgID !== activeOrgID;
   const rdpAvailable = nativeAssist() && files.data?.rdp_supported === true;
   const sshAvailable = nativeAssist() && files.data?.ssh_supported === true;
-  const remoteAvailable = rdpAvailable || sshAvailable;
+  const macTargets = (files.data as { mac_targets?: string[] | null } | undefined)?.mac_targets;
+  const winNativeTargets = (files.data as { win_native_targets?: string[] | null } | undefined)?.win_native_targets;
+  const macAvailable = nativeAssist() && !!macTargets?.length;
+  const remoteAvailable = rdpAvailable || sshAvailable || macAvailable;
   const sshTargets = files.data?.ssh_targets;
   const sshHistory = useQuery({
     queryKey: ["ssh-history", me?.user.id, meshOrgID, data?.overlay],
@@ -395,12 +417,40 @@ export default function Mesh() {
     refetchInterval: tab === "remote" ? 2000 : false,
     retry: false,
   });
+  // The user's own Macs they have signed in to before (mac_targets comes with the file snapshot).
+  const macHistory = useQuery({
+    queryKey: ["mac-history", me?.user.id, meshOrgID, data?.overlay],
+    queryFn: async () => {
+      const reply = await fileAction<RemoteRecent[] | { records?: RemoteRecent[] }>({ action: "mac_history" });
+      return Array.isArray(reply) ? reply : reply?.records ?? [];
+    },
+    enabled: macAvailable && !!data?.up && !orgMismatch && tab === "remote",
+    refetchInterval: tab === "remote" ? 2000 : false,
+    retry: false,
+  });
+  const openMac = (address: string, name: string) => {
+    void fileAction({ action: "mac_open", peer: address, name }).catch(error => {
+      message.error(error instanceof Error ? error.message : String(error));
+    });
+  };
+  const openWinNative = (address: string, name: string) => {
+    if (nativeAssist()) {
+      void fileAction({ action: "win_native_open", peer: address, name }).catch(error => {
+        message.error(error instanceof Error ? error.message : String(error));
+      });
+      return;
+    }
+    const qs = new URLSearchParams({ peer: address, name }).toString();
+    window.open(`${window.location.pathname}#/win-session?${qs}`, "_blank", "noopener");
+  };
   const remoteOpening = useRef(new Set<string>());
-  const openRemote = (peer: string, name: string) => {
+  // `native`: the address for the high frame rate session, when that computer takes it too; the
+  // sign-in window then offers both ways.
+  const openRemote = (peer: string, name: string, native?: string) => {
     if (remoteOpening.current.has(peer)) return;
     remoteOpening.current.add(peer);
     const dismiss = message.loading(t("remote.opening"), 0);
-    void fileAction({ action: "rdp_open", peer, name }).catch(error => {
+    void fileAction({ action: "rdp_open", peer, name, ...(native ? { native } : {}) }).catch(error => {
       const text = error instanceof Error ? error.message : String(error);
       const messages: Record<string,string> = {
         "Local file agent is busy; try again shortly": "remote.agentBusy",
@@ -416,9 +466,11 @@ export default function Mesh() {
     ...(rdpAvailable ? history.data ?? [] : []).map(record => ({ kind: "rdp" as const, record })),
     ...(sshAvailable ? sshHistory.data ?? [] : []).filter(record => sshTargets?.includes(record.peer))
       .map(record => ({ kind: "ssh" as const, record })),
+    ...(macAvailable ? macHistory.data ?? [] : []).filter(record => macTargets?.includes(record.peer))
+      .map(record => ({ kind: "mac" as const, record })),
   ].sort((a, b) => (b.record.used_at ?? 0) - (a.record.used_at ?? 0));
-  const remoteLoading = (rdpAvailable && history.isPending) || (sshAvailable && sshHistory.isPending);
-  const remoteFailed = (rdpAvailable && history.isError) || (sshAvailable && sshHistory.isError);
+  const remoteLoading = (rdpAvailable && history.isPending) || (sshAvailable && sshHistory.isPending) || (macAvailable && macHistory.isPending);
+  const remoteFailed = (rdpAvailable && history.isError) || (sshAvailable && sshHistory.isError) || (macAvailable && macHistory.isError);
 
   const stop = useMutation({
     mutationFn: api.meshDown,
@@ -869,7 +921,9 @@ export default function Mesh() {
               const ready = receiver?.status === "ready";
               return <Dropdown trigger={["click"]} menu={{ items: [
                 ...(fileSupport.data ? [{ key: "send", icon: <MeshGlyph name="send" />, label: <Tooltip trigger={["hover", "focus"]} title={!ready ? t(`files.targetStatus.${receiver?.status || "notReady"}`) : undefined}><span tabIndex={!ready ? 0 : undefined} className="mesh-send-menu-label">{t("files.send")}</span></Tooltip>, disabled: !ready, onClick: () => navigate(`/mesh/files?device=${encodeURIComponent(peer.public_key)}`, { state: { fileTarget: { key: peer.public_key, name: peer.name || "", ip: address } } }) }] : []),
-                ...(nativeAssist() && canLoginRDP ? [{key:"rdp", icon:<MeshGlyph name="network" />, label:t("assist.login"), disabled:presenceOf(peer)==="offline", onClick:()=>openRemote(peer.public_key,peer.name || address)}] : []),
+                ...(nativeAssist() && canLoginRDP ? [{key:"rdp", icon:<MeshGlyph name="network" />, label:t("assist.login"), disabled:presenceOf(peer)==="offline", onClick:()=>openRemote(peer.public_key,peer.name || address,winNativeTargets?.includes(peer.public_key) ? address || undefined : undefined)}] : []),
+                ...(address && !(nativeAssist() && canLoginRDP) && winNativeTargets?.includes(peer.public_key) ? [{ key: "win_native", icon: <MeshGlyph name="network" />, label: t("assist.login"), disabled: presenceOf(peer) === "offline", onClick: () => openWinNative(address, peer.name || address) }] : []),
+                ...(nativeAssist() && address && macTargets?.includes(peer.public_key) ? [{ key: "mac", icon: <MeshGlyph name="network" />, label: t("assist.login"), disabled: presenceOf(peer) === "offline", onClick: () => openMac(address, peer.name || address) }] : []),
                 ...(sshAvailable && sshTargets?.includes(peer.public_key) ? [{ key: "ssh", icon: <MeshGlyph name="terminal" />, label: t("assist.login"), disabled: !address || presenceOf(peer) === "offline", onClick: () => beginSshLogin(peer) }] : []),
                 ...(nativeAssist() && (!canLoginRDP || delegatedRDP) && peer.os?.toLowerCase() === "windows" ? [{ key: "assist", icon: <MeshGlyph name="network" />, label: t("assist.request"), disabled: !receiver?.assistance || presenceOf(peer) === "offline", onClick: () => void fileAction({action:"assist_open", peer:peer.public_key, name:peer.name || address}).catch(e=>message.error(e.message)) }] : []),
                 { key: "details", icon: <MeshGlyph name="info" />, label: t("files.connectionDetails"), onClick: () => setConnectionKey(peer.public_key) },
@@ -970,6 +1024,7 @@ export default function Mesh() {
                   action={<Button size="small" onClick={() => {
                     if (rdpAvailable && history.isError) void history.refetch();
                     if (sshAvailable && sshHistory.isError) void sshHistory.refetch();
+                    if (macAvailable && macHistory.isError) void macHistory.refetch();
                   }}>{t("remote.retry")}</Button>} />}
                 {remoteLoading && !remoteRecords.length ? <div className="mesh-remote-empty"><Spin /></div> :
                   !remoteRecords.length ? !remoteFailed && <Empty description={t("remote.empty")} /> :
@@ -980,12 +1035,20 @@ export default function Mesh() {
                       const ip = (peer && peerAddresses(peer.allowed_ips).overlay) || record.ip;
                       const name = peer?.name || record.name || ip;
                       const allowed = peer && presenceOf(peer) !== "offline" && (kind === "ssh"
-                        ? sshTargets?.includes(record.peer) : files.data?.rdp_targets?.includes(record.peer));
-                      const key = kind === "ssh" ? `${kind}/${record.peer}/${record.account}/${item.record.port}` : `${kind}/${record.peer}`;
+                        ? sshTargets?.includes(record.peer) : kind === "mac" ? macTargets?.includes(record.peer)
+                        : files.data?.rdp_targets?.includes(record.peer) || winNativeTargets?.includes(record.peer));
+                      const key = kind === "ssh" ? `${kind}/${record.peer}/${record.account}/${(item.record as SshRecent).port}`
+                        : kind === "mac" ? `${kind}/${record.peer}/${record.account}` : `${kind}/${record.peer}`;
                       return <button type="button" className="mesh-remote-card" key={key} disabled={!allowed}
                         aria-label={t("remote.connectDevice", { name })} onClick={() => {
                           if (item.kind === "ssh" && peer) beginSshLogin(peer, item.record);
-                          if (item.kind === "rdp") openRemote(record.peer, name);
+                          if (item.kind === "rdp") {
+                            const native = winNativeTargets?.includes(record.peer) ? ip : undefined;
+                            // A computer without Remote Desktop takes the high frame rate session only.
+                            if (native && !files.data?.rdp_targets?.includes(record.peer)) openWinNative(native, name);
+                            else openRemote(record.peer, name, native);
+                          }
+                          if (item.kind === "mac" && ip) openMac(ip, name);
                         }}>
                         <span className="mesh-remote-art">
                           <MeshGlyph name={kind === "ssh" ? "terminal" : "monitor"} />
@@ -1476,6 +1539,8 @@ function MeshAdvertiseCard({ snapshot, assistSupported, receptionPending, onRece
           desc={t("mesh.reception.filesHelp")} checked={receiveFiles}
           disabled={!!receptionPending || (!snapshot.available && !snapshot.service?.receiving_requested)}
           loading={receptionPending === "files"} onChange={enabled => onReceptionChange("files", enabled)} />
+        <MacRemoteSettings />
+        <WinRemoteSettings />
         {data?.block_incoming ? <Text type="secondary">{t("mesh.reception.blockedHelp")}</Text>
           : fileReceptionState(snapshot) === "waiting" ? <Text type="secondary">{t("files.service.waiting")}</Text> : null}
       </Space>

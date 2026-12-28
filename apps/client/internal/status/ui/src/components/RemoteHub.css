@@ -1,0 +1,98 @@
+/* The remote workspace hub: a narrow rail on the right edge. */
+.remote-hub { position: absolute; z-index: 4; right: 14px; top: 50%; transform: translateY(-50%); color: #e3eaf8; font-size: 12px; }
+.hub-rail {
+  width: 56px; padding: 8px 0; display: flex; flex-direction: column; align-items: center; gap: 8px;
+  background: #111c2e; border: 1px solid #405777; border-radius: 10px; box-shadow: 0 14px 40px #050a15b0;
+  opacity: .72; transition: opacity 120ms ease;
+}
+.remote-hub:hover .hub-rail, .remote-hub:focus-within .hub-rail { opacity: 1; }
+/* The collapse button heads the rail, set off by its colour and a line; the tab is what is left of the rail. */
+.hub-collapse, .hub-tab { display: grid; place-items: center; padding: 0; cursor: pointer; }
+.hub-collapse { flex: none; width: 38px; height: 26px; border: 0; border-radius: 7px; background: #3a2f12; color: #ffd27a; }
+.hub-collapse:hover { background: #55451a; }
+.hub-tab { background: #111c2e; border: 1px solid #405777; color: #cfd8ea; }
+.hub-tab:hover { background: #1d2f4a; }
+/* Tucked away: flush with the screen edge, with only a tab to aim at. */
+.remote-hub.is-collapsed { right: 0; }
+.remote-hub.is-collapsed:has(.hub-rail) { padding-right: 14px; }
+.remote-hub.is-collapsed:has(.hub-rail) .hub-panel, .remote-hub.is-collapsed:has(.hub-rail) .hub-peek { right: 82px; }
+.hub-tab { width: 18px; height: 64px; border-right: 0; border-radius: 9px 0 0 9px; opacity: .6; }
+.hub-tab:hover, .hub-tab:focus-visible { opacity: 1; }
+.hub-collapse svg, .hub-tab svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.hub-rail hr { width: 30px; margin: 2px 0; border: 0; border-top: 1px solid #293951; }
+.hub-avatar {
+  position: relative; display: grid; place-items: center; width: 40px; height: 30px; padding: 0; border: 1px solid #344966;
+  border-radius: 5px; background: #0a1220; color: #a9c5f9; cursor: pointer;
+}
+.hub-avatar img { width: 100%; height: 100%; object-fit: cover; border-radius: 4px; }
+.hub-avatar svg { width: 16px; height: 16px; }
+.hub-avatar[aria-pressed=true] { border-color: #96b8fc; box-shadow: 0 0 0 2px #2c4a7c; }
+.hub-avatar small { position: absolute; right: -4px; bottom: -5px; padding: 0 2px; border: 1px solid #405777; border-radius: 3px; background: #0b1424; font: 8px ui-monospace, monospace; color: #cfd8ea; }
+.hub-tool {
+  display: grid; place-items: center; width: 38px; height: 38px; padding: 0; border: 0; border-radius: 9px;
+  background: transparent; color: #cfd8ea; cursor: pointer;
+}
+.hub-tool:hover { background: #1d2f4a; }
+.hub-tool[aria-pressed=true] { background: #2c4a7c; color: #fff; }
+.hub-tool:disabled { opacity: .4; cursor: default; }
+.hub-tool svg { width: 18px; height: 18px; }
+.hub-danger { color: #ffb4a5; }
+.hub-rail svg, .hub-panel svg, .hub-peek svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.remote-hub button:focus-visible { outline: 2px solid #a9c5f9; outline-offset: 1px; }
+
+.hub-panel, .hub-peek {
+  position: absolute; right: 68px; background: #111c2e; border: 1px solid #405777; border-radius: 10px; box-shadow: 0 14px 40px #050a15b0;
+}
+.hub-panel { top: 50%; transform: translateY(-50%); width: 288px; padding: 12px 16px 16px; }
+.hub-panel h4 { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 0 0 4px; font-size: 14px; }
+.hub-panel h4 small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #9fb2d0; font: 10px ui-monospace, monospace; }
+.hub-label { margin: 12px 0 6px; font-size: 11px; color: #9fb2d0; letter-spacing: .04em; }
+.hub-chips button, .hub-peek-actions button {
+  border: 1px solid #405777; border-radius: 6px; background: #19283e; color: #e3eaf8; font: inherit; font-size: 12px; cursor: pointer;
+}
+.hub-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.hub-chips button { padding: 4px 10px; }
+.hub-chips button[aria-pressed=true] { background: #2c4a7c; border-color: #96b8fc; color: #fff; }
+.hub-chips button:disabled { opacity: .4; cursor: default; }
+.hub-chips button:hover:not(:disabled), .hub-peek-actions button:hover { background: #2c4267; }
+.hub-panel-logs { width: 460px; max-width: calc(100vw - 96px); }
+.hub-log-summary {
+  margin-top: 8px; padding: 6px 8px; border-radius: 6px; background: #0a1220; border: 1px solid #293951;
+  color: #a9c5f9; font: 11px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; word-break: break-all;
+}
+.hub-log-body {
+  margin: 8px 0 0; padding: 8px; max-height: 300px; overflow: auto;
+  border-radius: 6px; background: #070d18; border: 1px solid #293951;
+  color: #cfd8ea; font: 11px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: pre-wrap; word-break: break-all; user-select: text;
+}
+.hub-ask {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1.5px solid #f59e0b;
+  border-radius: 8px;
+  background: rgba(245, 158, 11, 0.16);
+  box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.25), 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+.hub-ask p { margin: 0; font-size: 12px; line-height: 1.55; color: #fef3c7; font-weight: 500; }
+.hub-ask .hub-chips button:first-child { background: #d97706; border-color: #fbbf24; color: #fff; font-weight: 600; }
+.hub-ask .hub-chips button:first-child:hover { background: #f59e0b; }
+.hub-warn {
+  margin-top: 8px; padding: 7px 10px; border-radius: 6px;
+  border: 1px solid #f59e0b; background: rgba(245, 158, 11, 0.14);
+  color: #fde68a; font-size: 11px; line-height: 1.45;
+}
+.hub-note { margin: 10px 0 0; color: #8da2c4; font-size: 11px; }
+.hub-switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; cursor: pointer; }
+.hub-peek { width: 224px; padding: 6px; transform: translateY(-4px); }
+.hub-peek-picture { display: grid; place-items: center; height: 120px; border-radius: 5px; overflow: hidden; background: #0a1220; color: #a9c5f9; }
+.hub-peek-picture img { width: 100%; height: 100%; object-fit: contain; }
+.hub-peek-picture svg { width: 28px; height: 28px; }
+.hub-peek-label { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; padding: 6px 2px 0; }
+.hub-peek-label strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.hub-peek-label small { color: #aebfd7; font: 10px ui-monospace, monospace; }
+.hub-peek-actions { display: flex; gap: 6px; padding: 6px 2px 2px; }
+.hub-peek-actions button { padding: 3px 8px; font-size: 11px; }
+.hub-peek-actions .hub-danger { margin-left: auto; color: #ffb4a5; border-color: #6b3b36; }
+.hub-error { position: absolute; right: 68px; bottom: -28px; padding: 4px 8px; border-radius: 6px; background: #3a1d1d; color: #ffb4a5; }
+@media (prefers-reduced-motion: reduce) { .hub-rail { transition: none; } }

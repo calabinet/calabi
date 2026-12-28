@@ -101,6 +101,7 @@ CALABI_COORD_ADMIN_ADDR=127.0.0.1:9122 \
 CALABI_COORD_MESH_ADMIN_ADDR=127.0.0.1:9500 \
 CALABI_COORD_MESH_ADMIN_TOKEN=dev-admin-token \
 CALABI_COORD_GRANT_PUBKEY_FILE=./coord.pub \
+CALABI_COORD_EDGE_TOKEN_FILE=./edge.token \
 CALABI_COORD_EDGE_ADDR=127.0.0.1:7443 \
 CALABI_COORD_EDGE_PIN=sha256:b217ef79… \
 CALABI_COORD_IDENTITY_ADDR= \
@@ -113,6 +114,8 @@ CALABI_COORD_IDENTITY_ADDR= \
 | `CALABI_COORD_ADMIN_ADDR` | Health and metrics. |
 | `CALABI_COORD_MESH_ADMIN_ADDR` + `_TOKEN` | The private ops API that `invite`, `authkey` and `device` use. |
 | `CALABI_COORD_GRANT_PUBKEY_FILE` | Where it writes the public half of its grant signing key, for the edge. |
+| `CALABI_COORD_EDGE_TOKEN_FILE` | Optional. The credential it makes for the edge to ask about devices with, so that disabling one ends its endpoints at once. An edge may have its own, in a file of the same name plus `.<edge>`. |
+| `CALABI_COORD_EDGE_CHECK_ADDR` | Optional. Where edges on other machines ask, over TLS with the coordinator's certificate. |
 | `CALABI_COORD_EDGE_ADDR` | The edge it tells devices to use. |
 | `CALABI_COORD_EDGE_PIN` | The edge's fingerprint from step 2. Optional — left out, the coordinator reads it from the edge once a minute. |
 | `CALABI_COORD_IDENTITY_ADDR` | Empty: self-hosted, no identity service. |
@@ -120,7 +123,7 @@ CALABI_COORD_IDENTITY_ADDR= \
 ### 4. The edge
 
 ```bash
-./calabi-edge -config edge.yaml
+CALABI_EDGE_REGISTRY_TOKEN_FILE=./edge.token ./calabi-edge -config edge.yaml
 ```
 
 It is up when five listeners are reported: `control`, `http`, `https`, `sni`,
