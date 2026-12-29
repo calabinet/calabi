@@ -1,4 +1,4 @@
-import { displayWarnings, type windowsDisplayRequest } from "./displayFit.ts";
+import { displayWarnings, type PhysicalRequest, type windowsDisplayRequest } from "./displayFit.ts";
 // The page side of one Mac remote control session: the WebSocket to the local daemon, the
 // decoder, and the state the page shows. The React component only renders `state` and forwards
 // user input.
@@ -27,7 +27,9 @@ function pngHashKey(bytes: Uint8Array): string {
   return `${bytes.length}:${h.toString(16)}`;
 }
 
-export interface MacDisplay { id: number; x: number; y: number; w: number; h: number; scale: number; main: boolean; modes?: { w: number; h: number }[]; mode?: { w: number; h: number }; panel?: { w: number; h: number } }
+export interface MacDisplay { id: number; x: number; y: number; w: number; h: number; scale: number; main: boolean; modes?: { w: number; h: number }[]; mode?: { w: number; h: number }; panel?: { w: number; h: number };
+  /** A Windows computer without a virtual screen: what this physical one can be set to. */
+  sizes?: [number, number][]; scales?: number[] }
 export interface Credentials {
   account: string; password: string; auto: boolean;
   /** Play the remote host's sound here. */ audio?: boolean;
@@ -134,6 +136,7 @@ const WAKE_NUDGE_INTERVAL_MS = 1_500; // nudge a sleeping login window until a l
 const WAKE_NUDGES = 8;                // enough to reach past DARK_RECONNECT_MS
 const RECONNECT_GIVE_UP_MS = 180_000; // a computer being updated or restarted comes back within this
 const RECONNECT_GAP_MS = 3_000;
+const STALLED_MS = 4_000; // the other computer sends something every 2 s; the daemon gives up at 10 s
 const SIGN_IN_GIVE_UP_MS = 30_000;  // a Windows sign-in that never reaches the desktop is shown as it is
 const UNLOCK_WAIT_MS = 15_000;      // how long a locked Mac may take to show its desktop before the window is shown anyway
 const WIN_UNLOCK_WAIT_MS = 30_000;  // signing Windows in takes longer
@@ -193,6 +196,9 @@ export class MacSession {
   audioNotice: AudioNotice | null = null;
   /** True when consecutive end-to-end ping/pong samples indicate sustained high latency or stalls. */
   networkSlow = false;
+  /** Nothing has come from the other computer for a while: the picture stands still. */
+  networkStalled = false;
+  private lastFrameAt = 0;
   private pingSentAt = 0;
   private slowStreak = 0;
   private goodStreak = 0;
@@ -223,6 +229,8 @@ export class MacSession {
   desktop = "";
   /** Active Windows privacy shield state ("overlay" | "none" | "failed" | ""). */
   privacyState = "";
+  // Why parts of the desktop show on the other computer's screens despite privacy; "" if none do.
+  privacyExposed = "";
   /** True when the Windows host reported that post-privacy lock was not confirmed. */
   private lockWarning = false;
   get privacyLockWarning() { return this.lockWarning; }
@@ -500,7 +508,7 @@ export class MacSession {
     const fbStr = fb
       ? ` recv=${fb.received_frames} dec=${fb.decoded_frames} ren=${fb.rendered_frames} p95=${Math.round(fb.decode_p95_us / 1000)}ms q=${fb.queue_depth} drop=${fb.dropped_frames}`
       : "";
-    const winExtra = this.hostOS === "windows" ? ` desktop=${this.desktop || "-"} privacy=${this.privacyState || "-"}` : "";
+    const winExtra = this.hostOS === "windows" ? ` desktop=${this.desktop || "-"} privacy=${this.privacyState || "-"}${this.privacyExposed && `(${this.privacyExposed})`}` : "";
     return `proto=v${this.videoProtocol} codec=${this.videoCodec} gen=${this.videoGeneration} pref=${this.videoPreference} virtual=${this.virtualOk} canvas=${c?.width ?? 0}x${c?.height ?? 0}${win ? " " + win : ""}${fbStr}${winExtra}`;
   }
 
@@ -652,6 +660,7 @@ export class MacSession {
     this.audioNotice = null;
     this.desktop = "";
     this.privacyState = "";
+    this.privacyExposed = "";
     this.privacyLockWarning = false;
     this.closing = false;
     this.switchingDisplay = null;
@@ -715,6 +724,11 @@ export class MacSession {
       this.dialStep("websocket_open");
       this.heartbeat = setInterval(() => {
         const now = Date.now();
+        // A sign-in has its own screen, and the host is quiet in the middle of it.
+        if (this.view.k === "session" && !this.networkStalled && !this.signingIn && now - this.lastFrameAt >= STALLED_MS) {
+          this.networkStalled = true;
+          this.host.onState();
+        }
         if (this.view.k === "session" && this.pingSentAt > 0 && now - this.pingSentAt >= 1500) {
           this.notePingSample(now - this.pingSentAt);
         }
@@ -734,6 +748,8 @@ export class MacSession {
     };
     ws.onmessage = ev => {
       if (gen !== this.gen || !(ev.data instanceof ArrayBuffer)) return;
+      this.lastFrameAt = Date.now();
+      if (this.networkStalled) { this.networkStalled = false; this.host.onState(); }
       const f = decodeFrame(ev.data);
       if (f && f.type !== T.video && f.type !== T.picture && f.type !== T.loginNet && f.type !== T.stats && f.type !== T.pong && this.trail.length < 24) this.trail.push(String(f.type));
       if (f) this.onFrame(f, gen);
@@ -844,7 +860,7 @@ export class MacSession {
     this.userReady = false;
     this.invalidateClipboard();
     this.clearTimers();
-    this.pingSentAt = 0; this.slowStreak = 0; this.goodStreak = 0; this.networkSlow = false;
+    this.pingSentAt = 0; this.slowStreak = 0; this.goodStreak = 0; this.networkSlow = false; this.networkStalled = false;
     try { this.ws?.close(); } catch { /* already closed */ }
     this.ws = null;
     this.closeDecoder();
@@ -982,6 +998,7 @@ export class MacSession {
         if (f.type === T.userState && !windows) break;
         const desktopNow = typeof st?.desktop === "string" ? st.desktop : this.desktop;
         const privacyNow = typeof st?.privacy === "string" ? st.privacy : this.privacyState;
+        const exposedNow = windows && typeof st?.privacy_exposed === "string" ? st.privacy_exposed : this.privacyExposed;
         const lockedNow = !!st?.locked || (windows && desktopNow !== "default");
         const wasReady = this.userReady;
         if (windows && (f.type === T.userState || lockedNow)) {
@@ -1003,10 +1020,11 @@ export class MacSession {
         }
         const first = !this.statsSeen;
         this.statsSeen = true;
-        if (wasReady !== this.userReady || lockedNow !== this.locked || desktopNow !== this.desktop || privacyNow !== this.privacyState || first) {
+        if (wasReady !== this.userReady || lockedNow !== this.locked || desktopNow !== this.desktop || privacyNow !== this.privacyState || exposedNow !== this.privacyExposed || first) {
           this.locked = lockedNow;
           this.desktop = desktopNow;
           this.privacyState = privacyNow;
+          this.privacyExposed = exposedNow;
           this.host.onState();
         }
         if (this.view.k === "session" && this.keptPassword) {
@@ -1254,6 +1272,7 @@ export class MacSession {
             this.failDisplaySwitch(detail);
           } else if (
             code === "virtual_display_failed" ||
+            code === "display_mode_failed" ||
             code === "sas_unavailable" ||
             code === "sas_failed" ||
             code === "lock_failed" ||
@@ -1752,6 +1771,12 @@ export class MacSession {
     this.logDiag(`send display_mode id=${id} ${w}x${h}`);
     this.send(T.displayMode, new TextEncoder().encode(JSON.stringify({ id, w, h })));
   }
+  /** Sets a Windows computer's physical screen; 0 puts back what it had before the session. */
+  setPhysicalDisplay({ id, w, h, scale }: PhysicalRequest) {
+    this.logDiag(`send display_mode id=${id} ${w}x${h} scale=${scale}%`);
+    this.send(T.displayMode, new TextEncoder().encode(JSON.stringify({ id, w, h, scale })));
+    this.videoDecoder.markNeedKeyframe();
+  }
   /** Asks the Mac for a desktop of exactly `w`×`h` pixels at `scale` percent (a made-up display the real screens mirror). */
   setVirtualDisplay(w: number, h: number, scale: number) {
     this.logDiag(`send virtual_display ${w}x${h} scale=${scale}%`);
@@ -1787,7 +1812,7 @@ function macServiceInterrupted(reason: unknown): boolean {
 
 function hostWentAway(reason: unknown): boolean {
   const r = typeof reason === "string" ? reason.toLowerCase() : "";
-  return !r || r === "controller disconnected" || r.includes("shutting down") || r.includes("silent");
+  return !r || r === "controller disconnected" || r === "daemon stopping" || r.includes("shutting down") || r.includes("silent");
 }
 
 export function endedReasonKey(reason?: string): string | null {

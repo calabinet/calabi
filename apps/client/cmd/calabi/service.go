@@ -834,6 +834,7 @@ func (p *serviceProgram) Start(s service.Service) error {
 	imeCtx, imeCancel := context.WithCancel(context.Background())
 	p.imeStop = imeCancel
 	p.imeDone = startWindowsRDPIMESupervisor(imeCtx)
+	go watchRDPGraphicsPolicies(serviceStop)
 	// runDaemon parses flags from os.Args[2:]. When the service manager
 	// invokes us with Arguments=["daemon"], os.Args is [calabi, daemon].
 	// runDaemon's flag set gets an empty slice — exactly what we want.

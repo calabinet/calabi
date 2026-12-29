@@ -185,3 +185,38 @@ func TestReceptionFirewallFollowsAuthenticatedLease(t *testing.T) {
 		t.Fatal("closed reception left firewall enabled")
 	}
 }
+
+func TestRDPSwitchIPCWithoutReceiver(t *testing.T) {
+	peer := meshproto.NodeKey{7}
+	calls := 0
+	ctl := Control{Source: Source{
+		View: func() (Snapshot, error) { return Snapshot{Ready: true, Scope: "current"}, nil },
+		RDPDisabled: func(_ context.Context, scope string, key meshproto.NodeKey, port uint16) bool {
+			calls++
+			return scope == "current" && key == peer && port == 3391
+		},
+	}}
+	req := Request{Op: "rdp_switch", Scope: "current", RDPPeer: peer.String(), RDPPort: 3391}
+	call := func(user string, r Request) Response { return ctl.Handle(context.Background(), user, r) }
+	if call("", req).Error == "" {
+		t.Fatal("missing principal")
+	}
+	bad := req
+	bad.Scope = "old"
+	if call("user", bad).Error == "" {
+		t.Fatal("accepted stale scope")
+	}
+	bad = req
+	bad.RDPPeer = "127.0.0.1"
+	if call("user", bad).Error == "" {
+		t.Fatal("accepted arbitrary host")
+	}
+	bad = req
+	bad.RDPPort = 0
+	if call("user", bad).Error == "" {
+		t.Fatal("accepted zero port")
+	}
+	if got := call("user", req); got.Error != "" || !got.Snapshot.RDPDisabled || calls != 1 {
+		t.Fatalf("unexpected response %+v, calls=%d", got, calls)
+	}
+}

@@ -103,16 +103,23 @@ func startFileControl(ctx context.Context, logger *slog.Logger, source any, cons
 		}
 		return ctrl, view, nil
 	}
-	ctl := &filecontrol.Control{Source: filecontrol.Source{Receiving: filecontrol.ReceptionFirewall(), View: func() (filecontrol.Snapshot, error) { _, view, err := controller(); return view, err }, Publish: func(ctx context.Context, scope string, info *meshpb.FileTransferInfo) error {
-		ctrl, view, err := controller()
-		if err != nil {
-			return err
-		}
-		if scope != view.Scope {
-			return errors.New("mesh session changed")
-		}
-		return ctrl.PublishFileTransfer(ctx, info)
-	}}}
+	ctl := &filecontrol.Control{Source: filecontrol.Source{
+		RDPDisabled: func(ctx context.Context, scope string, peer meshproto.NodeKey, port uint16) bool {
+			ctrl, v, err := controller()
+			return err == nil && v.Scope == scope && ctrl.RDPDisabled(ctx, peer, port)
+		},
+		Receiving: filecontrol.ReceptionFirewall(),
+		View:      func() (filecontrol.Snapshot, error) { _, view, err := controller(); return view, err },
+		Publish: func(ctx context.Context, scope string, info *meshpb.FileTransferInfo) error {
+			ctrl, view, err := controller()
+			if err != nil {
+				return err
+			}
+			if scope != view.Scope {
+				return errors.New("mesh session changed")
+			}
+			return ctrl.PublishFileTransfer(ctx, info)
+		}}}
 	console, err := fileControlConsole(console)
 	if err != nil {
 		logger.Warn("file user-agent console address unavailable", "error", err)

@@ -10,6 +10,36 @@ build manifest that ties them to a source commit are on the
 This file starts at 1.8.0. Earlier releases have their artifacts and
 verification instructions on the releases page, but no written changelog.
 
+## 2.16.0 — 2026-12-29
+
+This release prepares the client for the next desktop release. The coordinator,
+the edge and Calabi Manager carry the new version number but are otherwise the
+same as in 2.15.0.
+
+### Upgrading
+
+- **Self-hosted servers:** nothing to do. Clients on 2.16.0 work with a 2.15.0 server.
+- **Windows computers that accept Remote Desktop:** the installed service now sets three graphics policies. See **Remote Desktop** below before you update if you manage those yourself.
+
+### Remote Desktop
+
+- **Changed** — On a Windows computer with Remote Desktop turned on, the installed service prefers H.264 hardware encoding, H.264 4:4:4 and hardware graphics adapters for Remote Desktop sessions. It fills in only the policies that are not set, never turns Remote Desktop on, and restarts nothing. The policies apply to every Remote Desktop session on that computer, and stay when you uninstall Calabi.
+- To opt out, set `AVCHardwareEncodePreferred`, `AVC444ModePreferred` or `bEnumerateHWBeforeSW` to `0` under `HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services`. A value that is already there is never changed, and one that Calabi added is not added again after you delete it.
+- **Added** — A Windows device tells the mesh devices that may sign in to it whether Remote Desktop is turned off, so the desktop app can say so before you enter a password. Other devices get no answer. Earlier versions do not answer, and signing in to them works as before.
+
+### Mesh connectivity
+
+- **Fixed** — File transfer is available on a device that reaches others only through a relay.
+
+### Local console
+
+- **Changed** — The button that removes the selected file transfers is in the header of the list's actions column.
+
+### Packages and upgrades
+
+- **Changed** — The host side of unattended remote control, used by the desktop app, can reconnect after a network interruption, change the resolution and scaling of a physical screen, and restore the screens after an interrupted session. It is still off until the owner of the computer turns it on in the desktop app.
+- Desktop and Android releases follow separately and have their own changelogs.
+
 ## 2.15.0 — 2026-12-28
 
 This release fixes security problems in self-hosted servers, in the local console

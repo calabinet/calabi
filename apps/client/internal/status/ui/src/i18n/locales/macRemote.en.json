@@ -1,6 +1,7 @@
 {
   "title": "Remote login · {{name}}",
   "connecting": "Connecting to {{name}}…",
+  "networkStalled": "{{name}} is not responding. The network may be unstable.",
   "reconnecting": "Connection to {{name}} lost. Reconnecting…",
   "waking": "Connecting… The Mac’s screen may take a few seconds to wake.",
   "stepDesktop": "Connecting to the desktop… {{s}} s",
@@ -60,7 +61,7 @@
   "codes": {
     "offline": "The Mac is not reachable. Check that it is on and online.",
     "timeout": "The Mac did not answer in time.",
-    "busy": "A remote session is already open on this computer.",
+    "busy": "This computer already has a session of this kind open, or another device is controlling that computer. End that session and try again.",
     "bad_request": "The request was not understood.",
     "protocol": "The connection broke. Try again.",
     "too_slow": "The network was too slow to keep up. Try again.",
@@ -95,6 +96,8 @@
     "switchTo": "Switch to this session",
     "resolution": "Resolution",
     "follow": "Follow window",
+    "hostOwn": "As it was",
+    "hostScreenHint": "That computer has no virtual display, so this changes its own screen; it is put back when the session ends. Windows and desktop icons there may move.",
     "resolutionHint": "The picture is fitted to the window; a larger resolution is scaled down in a small window.",
     "resolutionFailed": "Could not change the resolution.",
     "scale": "Scale",
@@ -130,6 +133,7 @@
     "logsEmpty": "No diagnostic logs yet"
   },
   "playAudio": "Play remote sound on this device",
+  "playAudioNote": "Sound plays only here. That computer stays silent until you disconnect.",
   "audio": {
     "notMuted": "This Mac's speakers cannot be muted, so its sound plays on both computers.",
     "unsupported": "This Mac runs a version older than macOS 13 and cannot send its sound.",
@@ -164,6 +168,11 @@
   },
   "settings": {
     "enableTitle": "Allow remote control of this Mac",
+    "privacyLimit": {
+      "restart": "Restart this PC. Until then, menus and the pointer can show on its screen during a private remote session.",
+      "hdr": "In the last remote session the screen was not fully hidden because HDR was on. Turn HDR off to hide it completely.",
+      "unsupported": "In the last remote session the screen was not fully hidden: this PC's graphics card or display does not support it. Menus and the pointer can show."
+    },
     "enableHelp": "Lets your other Calabi devices control this Mac with your macOS account and password. The screen stays covered and local input is blocked during the session, and the Mac locks when it ends.",
     "permsReady": "✓ System permissions ready",
     "permsReadyToEnable": "✓ Required permissions granted — you can now turn on the switch above",
@@ -214,6 +223,11 @@
       "switchedOff": "The session ended because high frame rate remote control was turned off on that Windows PC.",
       "serviceRestarted": "The session ended because the remote service on that Windows PC stopped or is updating. Please reconnect in a moment."
     },
+    "privacyExposed": {
+      "restart": "The remote screen is not fully hidden. People there may see menus and the pointer. Restart that PC to hide it completely.",
+      "hdr": "The remote screen is not fully hidden. People there may see menus and the pointer. Turn off HDR on that PC, then reconnect.",
+      "unsupported": "The remote screen is not fully hidden. People there may see menus and the pointer. That PC's graphics card or display does not support hiding it."
+    },
     "privacyLockWarning": "Warning: could not confirm the remote Windows PC locked after ending the privacy session. Please check the machine.",
     "privacyLockTimeout": "Warning: timed out waiting for remote Windows lock confirmation. Please verify the PC is locked.",
     "disconnectingPrivacy": "Locking remote PC and ending privacy session…",
@@ -221,6 +235,7 @@
       "no_display": "No active display is attached on the remote Windows PC (headless or powered off). Video capture requires an active display or virtual display driver.",
       "capture_unavailable": "No remote Windows picture received. Check the display or GPU driver.",
       "display_switch_failed": "Could not confirm the selected display. Waiting for a usable picture.",
+      "display_mode_failed": "The resolution of the other screen could not be changed.",
       "sas_unavailable": "Ctrl+Alt+Del (SAS) is unavailable on this host. Ensure the Calabi system service is running.",
       "sas_failed": "Failed to send Ctrl+Alt+Del. Check Windows SoftwareSASGeneration policy.",
       "lock_failed": "Failed to lock the remote Windows workstation.",
@@ -230,6 +245,8 @@
     },
     "systemActions": "System actions",
     "steps": { "connected": "PC connected", "signin": "Signing in to Windows", "resize": "Fitting the picture to this screen", "open": "Opening the desktop", "hint": "This usually takes 10 to 20 seconds." },
+    "screenRefreshShort": "The other screen runs at {{got}} Hz, so the picture cannot reach {{asked}} fps.",
+    "screenScaleFailed": "The scale of the other screen could not be changed to {{asked}}%.",
     "refreshUnknown": "Cannot verify the virtual display refresh rate (requested {{asked}} Hz).",
     "scaleUnknown": "Cannot verify virtual display scaling (requested {{asked}}%).",
     "scaleMismatch": "Virtual display scaling is {{got}}% (requested {{asked}}%).",
@@ -240,11 +257,12 @@
     "actionLock": "Lock",
     "macAsCtrl": "Mac-style shortcuts (⌘ → Ctrl)",
     "macAsCtrlOnHint": "On: ⌘+C/V/X/A/Z/S act as Ctrl shortcuts on Windows, ⌘+⇧+Z redoes, ⌘+Q closes windows, and ⌥+Arrows move by word.",
+    "officeMacAsCtrlOnHint": "On: ⌘+C/V/X/A/Z/F/S act as Ctrl shortcuts on Windows, and ⌘+⇧+Z redoes.",
     "macAsCtrlOffHint": "Off: physical keys are passed directly to Windows.",
     "unlockFailed": "Could not unlock automatically. Enter your password or PIN directly on the screen.",
     "settings": {
       "enableTitle": "Allow high frame rate remote control of this Windows PC",
-      "enableHelp": "Lets your other Calabi devices control this PC over native low-latency video (works on Windows Home, supports HEVC, UAC/lock screen, and optional privacy blanking).",
+      "enableHelp": "Lets your other Calabi devices control this PC over native low-latency video (works on Windows Home, supports HEVC, UAC/lock screen, and optional privacy blanking). This PC stays silent during a session.",
       "stateListening": "Ready",
       "stateWaiting": "Waiting for mesh",
       "stateActive": "In session",

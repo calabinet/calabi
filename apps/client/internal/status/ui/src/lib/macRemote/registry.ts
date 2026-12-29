@@ -28,6 +28,8 @@ export interface MacControls {
   setResolution: (size: [number, number] | null) => void;
   scale: number | null;                // percent; null: follows the window
   setScale: (scale: number | null) => void;
+  hostSizes?: [number, number][];      // set: the other computer's own screen is changed, to one of these
+  hostScales?: number[];
   fps: number;                         // 30 | 60 | 120
   setFps: (fps: number) => void;
   stream?: { width: number; height: number; fps: number } | null; // the picture actually arriving

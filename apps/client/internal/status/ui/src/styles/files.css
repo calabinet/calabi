@@ -7,7 +7,6 @@
 .files-center .ant-btn-primary, .files-send-drawer .ant-btn-primary { background:var(--c-brand); border-color:var(--c-brand); }
 .files-center .ant-btn-text:not(.ant-btn-dangerous), .files-send-drawer .ant-btn-text:not(.ant-btn-dangerous) { color:var(--c-muted); }
 .files-center .ant-btn-text:not(.ant-btn-dangerous):hover:not(:disabled), .files-send-drawer .ant-btn-text:not(.ant-btn-dangerous):hover:not(:disabled) { background:var(--c-fill); color:var(--c-ink); }
-.files-list-toolbar-right { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 .files-source-toolbar { display:flex; justify-content:flex-end; margin-bottom:6px; }
 .files-center .ant-btn-link { color:var(--c-link); }
 .files-center .ant-switch-checked { background:var(--c-ok-soft); }
@@ -25,6 +24,11 @@
 .files-task-context .files-direction { padding:2px 5px; font-size:11px; }
 .files-task-context .files-direction .mesh-glyph { width:12px; height:12px; }
 .files-records .ant-table-cell { vertical-align:top; overflow-wrap:anywhere; }
+.files-records .ant-table-thead .ant-table-cell { vertical-align:middle; }
+.files-record-actions-title { display:flex; justify-content:flex-end; align-items:center; min-height:24px; }
+.files-record-actions-title .ant-btn-sm { font-size:12px; gap:4px; }
+.files-center .list-toolbar { flex-wrap:wrap; }
+.files-center .list-toolbar > .list-search { flex:1 1 140px; }
 .files-records .ant-table-placeholder .ant-table-cell { vertical-align:middle; }
 .files-task-name { display:block; overflow-wrap:anywhere; font-weight:500; font-size:13px; color:var(--c-ink); }
 .files-task-peer { font-size:12px; color:var(--c-muted); flex-wrap:wrap; }

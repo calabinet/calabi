@@ -53,6 +53,7 @@ type magicSock struct {
 	// onSrc is told the source address of every authenticated DISCO packet, so the
 	// bind can attribute later WireGuard packets from that address to the peer.
 	onSrc func(peer meshproto.DiscoKey, from netip.AddrPort)
+	onRDP func(meshproto.DiscoKey, discoMessage)
 	// onWG receives inbound WireGuard packets (the bind's direct-path inbox). nil
 	// until the bind attaches — before that, direct WG packets are dropped and the
 	// relay carries everything.
@@ -163,6 +164,16 @@ func (m *magicSock) deliverWG(from netip.AddrPort, pkt []byte) {
 func (m *magicSock) handleDisco(pkt []byte, from netip.AddrPort) {
 	sender, msg, ok := openDisco(m.disco, pkt)
 	if !ok {
+		return
+	}
+	if msg.Type == discoRDPQuery || msg.Type == discoRDPReply {
+		// A status query must never change a peer's direct path.
+		m.mu.Lock()
+		handle := m.onRDP
+		m.mu.Unlock()
+		if handle != nil {
+			handle(sender, msg)
+		}
 		return
 	}
 	if m.logger != nil {

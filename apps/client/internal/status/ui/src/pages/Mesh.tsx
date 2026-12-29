@@ -428,15 +428,24 @@ export default function Mesh() {
     refetchInterval: tab === "remote" ? 2000 : false,
     retry: false,
   });
+  const showNativeError = (error: unknown) => {
+    const text = error instanceof Error ? error.message : String(error);
+    const messages: Record<string, string> = {
+      "Close the current Windows remote session first": "remote.winBusy",
+      "Close the current Mac session first": "remote.macBusy",
+    };
+    if (messages[text]) message.warning(t(messages[text]));
+    else message.error(text);
+  };
   const openMac = (address: string, name: string) => {
     void fileAction({ action: "mac_open", peer: address, name }).catch(error => {
-      message.error(error instanceof Error ? error.message : String(error));
+      showNativeError(error);
     });
   };
   const openWinNative = (address: string, name: string) => {
     if (nativeAssist()) {
       void fileAction({ action: "win_native_open", peer: address, name }).catch(error => {
-        message.error(error instanceof Error ? error.message : String(error));
+        showNativeError(error);
       });
       return;
     }

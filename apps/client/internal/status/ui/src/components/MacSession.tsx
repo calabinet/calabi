@@ -5,7 +5,7 @@ import "./MacSession.css";
 import { freshLocalToken } from "../api/client";
 import { fileAction } from "../api/files";
 import { macWorkspace } from "../api/macWorkspace";
-import { modeForScale, scalePercent, streamEdge, windowsStreamEdge, virtualDisplayRequest, windowsDisplayRequest, fullScreenArea } from "../lib/macRemote/displayFit";
+import { modeForScale, scalePercent, streamEdge, windowsStreamEdge, virtualDisplayRequest, windowsDisplayRequest, fullScreenArea, physicalRequest, type PhysicalRequest } from "../lib/macRemote/displayFit";
 import { cursorCss } from "../lib/macRemote/cursor";
 import { notifyMacControls, registerMacControls, registerMacStats, type MacControls } from "../lib/macRemote/registry";
 import { nativeAssist } from "./AssistSession";
@@ -546,12 +546,15 @@ export default function MacSession({ peer, name, targetOS = "darwin", embedded: 
   }, [embeddedId, session]);
   // The controls of the former top bar live in the workspace's hub now.
   const controlsRef = useRef<MacControls>();
+  const hostScreen = isWinTarget && !session.virtualOk ? session.displays.find(d => d.id === session.display) : undefined;
   controlsRef.current = {
     targetOS,
     ctrlAsCmd,
     displays: view.k === "session" ? session.displays.map(d => d.id) : [],
     display: session.display,
     resolution, setResolution, scale: scaleChoice, setScale: setScaleChoice,
+    hostSizes: hostScreen?.sizes?.length ? hostScreen.sizes : undefined,
+    hostScales: hostScreen?.sizes?.length ? hostScreen.scales ?? [] : undefined,
     fps, setFps,
     stream: session.streamMode,
     canDecode: (width, height, rate) => session.canDecode(width, height, rate),
@@ -586,6 +589,26 @@ export default function MacSession({ peer, name, targetOS = "darwin", embedded: 
   // What is asked for is the same every time for the same inputs, so once it is in place nothing more is sent.
   const dm = session.displays.find(d => d.id === session.display);
   const modesKey = (dm?.modes ?? []).map(m => `${m.w}x${m.h}`).join(",");
+  // Without a virtual screen a Windows computer's own screen is set, once something is chosen, and put back at the end.
+  const physical = isWinTarget && view.k === "session" && !session.virtualOk && !!dm?.sizes?.length;
+  const physicalAsked = useRef<PhysicalRequest | null>(null);
+  useEffect(() => { if (view.k !== "session") physicalAsked.current = null; }, [view.k]);
+  useEffect(() => {
+    if (!physical) return;
+    const last = physicalAsked.current;
+    if (last && last.id !== session.display) {
+      // The choices were for the screen that was shown until now.
+      if (last.w || last.scale) session.setPhysicalDisplay({ id: last.id, w: 0, h: 0, scale: 0 });
+      physicalAsked.current = null;
+      setResolution(null);
+      setScaleChoice(null);
+      return;
+    }
+    const next = physicalRequest(last, session.display, resolution, scaleChoice);
+    if (!next) return;
+    physicalAsked.current = next;
+    session.setPhysicalDisplay(next);
+  }, [physical, session, session.display, resolution, scaleChoice]);
   const currentMode = dm?.mode ? `${dm.mode.w}x${dm.mode.h}` : "";
   // When the Mac can make up a display, resolution and scale are exactly what they are on a Windows desktop:
   // the desktop has the chosen pixels (or the window's own shape), and scale only changes how big things look.
@@ -669,7 +692,7 @@ export default function MacSession({ peer, name, targetOS = "darwin", embedded: 
     return () => window.clearTimeout(timer);
   }, [view.k, session, session.virtualOk, session.videoCodec, fps, resolution, area.width, area.height,
     fullscreenPixels?.[0], fullscreenPixels?.[1]]);
-  const controlsKey = [targetOS, session.displays.map(d => `${d.id}:${d.mode?.w}x${d.mode?.h}`).join(","), resolution, scaleChoice, fps, videoPref, session.videoProtocol, session.videoCodec, session.videoFallbackNotice?.failedCodec ?? "", session.videoFallbackNotice?.reason ?? "", ctrlAsCmd, view.k, session.display, session.displays.map(d => d.id).join(",")].join("|");
+  const controlsKey = [targetOS, session.displays.map(d => `${d.id}:${d.mode?.w}x${d.mode?.h}:${d.sizes?.join("/") ?? ""}:${d.scales?.join("/") ?? ""}`).join(","), resolution, scaleChoice, fps, videoPref, session.videoProtocol, session.videoCodec, session.videoFallbackNotice?.failedCodec ?? "", session.videoFallbackNotice?.reason ?? "", ctrlAsCmd, view.k, session.display, session.displays.map(d => d.id).join(",")].join("|");
   useEffect(() => { if (embeddedId) notifyMacControls(); }, [embeddedId, controlsKey]);
   useEffect(() => {
     if (!embeddedId) return;
@@ -781,6 +804,10 @@ export default function MacSession({ peer, name, targetOS = "darwin", embedded: 
   // The sound notice stays until it is closed; a new one (another state) shows again.
   const [audioNoticeGone, setAudioNoticeGone] = useState(false);
   useEffect(() => setAudioNoticeGone(false), [session.audioNotice]);
+  // Said once per reason, until it is closed: what the person does there can be seen.
+  const [exposedGone, setExposedGone] = useState("");
+  const exposed = isWinTarget && view.k === "session" && ["restart", "hdr", "unsupported"].includes(session.privacyExposed)
+    && exposedGone !== session.privacyExposed ? session.privacyExposed : "";
   const [dismissedDisplay, dismissDisplay] = useState("");
   const displayMessage = session.displayNotices.map(({ key, asked, got }) =>
     t(`macRemote.win.${key}`, { asked, got })).join(" ");
@@ -930,6 +957,7 @@ export default function MacSession({ peer, name, targetOS = "darwin", embedded: 
           onPressEnter={() => submitLogin(true)} />
         {embedded && <Checkbox checked={allowFiles} onChange={e => setAllowFiles(e.target.checked)}>{t("macRemote.win.allowFiles")}</Checkbox>}
         {player && <Checkbox checked={playAudio} onChange={e => setPlayAudio(e.target.checked)}>{t("macRemote.playAudio")}</Checkbox>}
+        {player && playAudio && <div style={{ opacity: 0.65, fontSize: 12 }}>{t("macRemote.playAudioNote")}</div>}
         {isWinTarget
           ? <Button type="primary" onClick={() => submitLogin(false)}>{account.trim() && password ? t("macRemote.login") : t("macRemote.win.directConnect")}</Button>
           : <Button type="primary" disabled={!account.trim() || !password} onClick={() => submitLogin(true)}>{t("macRemote.login")}</Button>}
@@ -962,6 +990,13 @@ export default function MacSession({ peer, name, targetOS = "darwin", embedded: 
       {isWinTarget && view.k === "session" && session.privacyLockWarning && <div className="mac-toast mac-toast-top mac-toast-error">
         <span>{t("macRemote.win.privacyLockWarning")}</span>
       </div>}
+      {exposed && !showErrorNotice && !session.privacyLockWarning && <div className="mac-toast mac-toast-top mac-toast-error">
+        <span>{t(`macRemote.win.privacyExposed.${exposed}`)}</span>
+        <button type="button" aria-label="close" onClick={() => setExposedGone(exposed)}>×</button>
+      </div>}
+      {view.k === "session" && session.networkStalled && !showErrorNotice && !exposed && !session.privacyLockWarning && <div className="mac-toast mac-toast-top">
+        <span>{t("macRemote.networkStalled", { name })}</span>
+      </div>}
       {showTransfer && transfer && <div className="mac-toast mac-toast-top mac-toast-files mac-toast-error">
         <span>{t(`macRemote.files.failed.${transfer.reason}`, { defaultValue: t("macRemote.files.failed.other") })}</span>
         <button type="button" aria-label="close" onClick={() => setTransferGone(transfer.offer + transfer.state)}>×</button>
@@ -970,11 +1005,11 @@ export default function MacSession({ peer, name, targetOS = "darwin", embedded: 
         <span>{t(`macRemote.files.refused.${filesRefused}`, { defaultValue: t("macRemote.files.refused.unreadable") })}</span>
         <button type="button" aria-label="close" onClick={() => setFilesRefused(null)}>×</button>
       </div>}
-      {view.k === "session" && displayMessage && displayMessage !== dismissedDisplay && !(session.audioNotice && !audioNoticeGone) && <div className="mac-toast mac-toast-top">
+      {view.k === "session" && !session.networkStalled && displayMessage && displayMessage !== dismissedDisplay && !exposed && !(session.audioNotice && !audioNoticeGone) && <div className="mac-toast mac-toast-top">
         <span>{displayMessage}</span>
         <button type="button" aria-label="close" onClick={() => dismissDisplay(displayMessage)}>×</button>
       </div>}
-      {view.k === "session" && session.audioNotice && !audioNoticeGone && <div className="mac-toast mac-toast-top">
+      {view.k === "session" && !session.networkStalled && session.audioNotice && !audioNoticeGone && !exposed && <div className="mac-toast mac-toast-top">
         <span>{isWinTarget && session.audioNotice === "notMuted"
           ? t("macRemote.win.audioNotMuted")
           : isWinTarget && session.audioNotice === "failed"

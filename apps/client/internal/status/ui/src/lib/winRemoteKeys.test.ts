@@ -74,7 +74,7 @@ test("macOS -> Windows mapping translates Command to Ctrl and combo shortcuts cl
   ]);
   m.keyUp("ShiftLeft", ev({ meta: true }), true);
 
-  // ⌘+Q -> Alt+ (releases Ctrl, taps Alt+, restores Ctrl; ignores repeat)
+  // ⌘+Q -> Alt+F4 (releases Ctrl, taps Alt+F4, restores Ctrl; ignores repeat)
   const quitDown = m.keyDown("KeyQ", ev({ meta: true }), true)!;
   assert.deepEqual(quitDown.map(s => [s.usage, s.down]), [
     [winHidCodes.ControlLeft, false],

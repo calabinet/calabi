@@ -137,7 +137,9 @@
     "opening": "Abrindo acesso remoto…",
     "agentBusy": "O agente de arquivos local está ocupado. Conclua a operação atual e tente novamente.",
     "agentTimeout": "O agente local não respondeu a tempo. Tente o acesso remoto novamente.",
-    "windowBusy": "A janela remota ainda não responde. Tente novamente em instantes."
+    "windowBusy": "A janela remota ainda não responde. Tente novamente em instantes.",
+    "winBusy": "O controle remoto de alta fluidez funciona com um computador Windows por vez. Encerre primeiro a sessão atual.",
+    "macBusy": "O acesso remoto funciona com um Mac por vez. Encerre primeiro a sessão atual."
   },
   "assist": {
     "secureConnectionHint": "Não foi possível estabelecer uma conexão segura com o outro dispositivo. Tente novamente em instantes e aguarde a aprovação.",

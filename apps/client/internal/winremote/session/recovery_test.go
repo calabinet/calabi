@@ -295,3 +295,36 @@ func TestReturningFromBackgroundRestoresBitrate(t *testing.T) {
 		t.Fatalf("bitrate on a congested link = %d, want it kept at 2000000", r.curBitrate)
 	}
 }
+
+// lateLocker cannot lock at first, as while the computer is waking up.
+type lateLocker struct {
+	fakeLocker
+	failures int32
+}
+
+func (l *lateLocker) LockNow(ctx context.Context) error {
+	_ = l.fakeLocker.LockNow(ctx)
+	if l.calls.Load() <= l.failures {
+		return context.DeadlineExceeded
+	}
+	return nil
+}
+
+func TestUnconfirmedLockIsTriedAgain(t *testing.T) {
+	a := newFakeAgentLink()
+	locker := &lateLocker{failures: 3}
+	r := run{m: NewManager(Deps{Locker: locker}), link: a, privacy: true}
+	if r.teardownAgent() != lockFailed || a.closed.Load() {
+		t.Fatal("the first tries were to fail")
+	}
+	done := make(chan struct{})
+	go func() { r.recoverPrivacy(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(15 * time.Second):
+		t.Fatal("the screen stays black for good")
+	}
+	if !a.closed.Load() || locker.calls.Load() != 4 {
+		t.Fatalf("closed=%v after %d tries", a.closed.Load(), locker.calls.Load())
+	}
+}

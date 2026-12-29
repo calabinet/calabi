@@ -5,6 +5,7 @@ package session
 import (
 	"context"
 	"errors"
+	"log/slog"
 )
 
 var errWindowsOnly = errors.New("windows remote host is only supported on Windows")
@@ -16,6 +17,10 @@ func VerifyLocalAccount(context.Context, string, string) (bool, error) {
 }
 
 func IsRunningInSession0() bool { return false }
+
+func GammaRestartPending() bool { return false }
+
+func FinishRestores(string, *slog.Logger) {}
 
 type NamedPipeAgentStarter struct {
 	ExePath            string

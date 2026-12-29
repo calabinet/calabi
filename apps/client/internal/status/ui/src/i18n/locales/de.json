@@ -137,7 +137,9 @@
     "opening": "Remote-Anmeldung wird geöffnet…",
     "agentBusy": "Der lokale Dateiagent ist beschäftigt. Schließen Sie den aktuellen Dateivorgang ab und versuchen Sie es erneut.",
     "agentTimeout": "Der lokale Agent hat nicht rechtzeitig geantwortet. Versuchen Sie die Remote-Anmeldung erneut.",
-    "windowBusy": "Das Remote-Fenster antwortet noch nicht. Versuchen Sie es gleich erneut."
+    "windowBusy": "Das Remote-Fenster antwortet noch nicht. Versuchen Sie es gleich erneut.",
+    "winBusy": "Fernsteuerung mit hoher Bildrate geht nur mit einem Windows-Computer zugleich. Beenden Sie zuerst die aktuelle Sitzung.",
+    "macBusy": "Die Remote-Anmeldung geht nur bei einem Mac zugleich. Beenden Sie zuerst die aktuelle Sitzung."
   },
   "assist": {
     "secureConnectionHint": "Eine sichere Verbindung zum anderen Gerät konnte nicht hergestellt werden. Versuchen Sie es später erneut und warten Sie auf die Zustimmung.",

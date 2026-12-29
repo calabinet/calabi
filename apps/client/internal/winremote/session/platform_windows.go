@@ -286,6 +286,9 @@ func (s *NamedPipeAgentStarter) Start(ctx context.Context, opts AgentStartOption
 	if opts.Audio {
 		args = append(args, "--audio")
 	}
+	if opts.GammaRestartPending {
+		args = append(args, "--gamma-restart-pending")
+	}
 	if opts.SignedIn {
 		args = append(args, "--signed-in")
 	}

@@ -242,6 +242,7 @@ export function FileTransfers({ blockIncoming }: { blockIncoming?: boolean }) {
   });
   const rows = [...(direction !== "outgoing" ? waitingRows.map(row => ({ ...row, direction: directionBadge(false) })) : []), ...visible.map(task)];
   const selectedRemovableRows = rows.filter(row => row.removable && selectedRecords.includes(row.key));
+  const removeSelectedLabel = t("files.removeSelected", { count: selectedRemovableRows.length });
   const removeSelectedRecords = () => {
     const actions = selectedRemovableRows.map(row => row.removable!);
     if (!actions.length) return;
@@ -310,15 +311,25 @@ export function FileTransfers({ blockIncoming }: { blockIncoming?: boolean }) {
     {data && <>
       <div className="list-toolbar">
         <Segmented aria-label={t("files.direction")} value={direction} onChange={value => setDirection(String(value))} options={[{ value: "all", label: t("files.filters.all") }, { value: "incoming", label: t("files.incoming"), icon: <MeshGlyph name="inbox" /> }, { value: "outgoing", label: t("files.outgoing"), icon: <MeshGlyph name="upload" /> }]} />
-        <div className="files-list-toolbar-right">
-          {selectedRemovableRows.length > 0 && <Button danger size="small" icon={<MeshGlyph name="trash" />} disabled={busy} onClick={removeSelectedRecords}>{t("files.removeSelected", { count: selectedRemovableRows.length })}</Button>}
-          <ListSearch placeholder={t("listSearch.files")} value={search} onChange={setSearch} />
-        </div>
+        <ListSearch placeholder={t("listSearch.files")} value={search} onChange={setSearch} />
       </div>
       <Table className="files-records" tableLayout="fixed" size="middle" rowKey="key" dataSource={[...rows].sort((a, b) => (b.created || 0) - (a.created || 0) || a.key.localeCompare(b.key))} rowSelection={{ columnWidth: 36, selectedRowKeys: selectedRecords, onChange: keys => setSelectedRecords(keys.map(String)), getCheckboxProps: row => ({ disabled: !row.removable || busy }) }} pagination={{ pageSize: 20, showSizeChanger: false }} locale={{ emptyText: t(search.trim() ? "listSearch.noMatches" : "files.emptyRecords") }} columns={[
         { title: t("files.fileAndDevice"), dataIndex: "file", key: "file", className: "files-record-file" },
         { title: t("files.transferProgress"), dataIndex: "progress", key: "progress", width: "35%", className: "files-record-progress" },
-        { title: t("files.actions"), dataIndex: "actions", key: "actions", width: 160, className: "files-record-actions", align: "right" },
+        {
+          title: (
+            <div className="files-record-actions-title">
+              {selectedRemovableRows.length ? (
+                <Tooltip title={removeSelectedLabel}>
+                  <Button danger size="small" aria-label={removeSelectedLabel} icon={<MeshGlyph name="trash" />} disabled={busy} onClick={removeSelectedRecords}>
+                    {t("files.remove")} ({selectedRemovableRows.length})
+                  </Button>
+                </Tooltip>
+              ) : t("files.actions")}
+            </div>
+          ),
+          dataIndex: "actions", key: "actions", width: 160, className: "files-record-actions", align: "right",
+        },
       ]} />
     </>}
 

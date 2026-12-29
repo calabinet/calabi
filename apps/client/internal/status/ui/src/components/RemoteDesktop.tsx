@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { remoteFrame, remoteWorkspace } from "../api/ssh";
+import { remoteFrame, remoteWorkspace, type RdpStats } from "../api/ssh";
+import { chord, RdpLog, registerRdpControls, SYSTEM_KEYS, type RdpControls } from "../lib/rdpControls";
 
 // Mirrors probe_input_kind. Physical locations use PC set-1 scan codes.
 const enum Input { Release, Text, Scan, Move, LeftDown, LeftUp, RightDown, RightUp, Wheel, HWheel, KeyDown, KeyUp, Refresh = 13 }
@@ -21,6 +22,8 @@ for (const [key, code] of Object.entries({
   MetaLeft:0x15b, MetaRight:0x15c, ContextMenu:0x15d, IntlBackslash:0x56,
 })) scan.set(key, code);
 
+const MODIFIERS = new Set(["ControlLeft", "ControlRight", "AltLeft", "AltRight", "ShiftLeft", "ShiftRight"]);
+
 function point(target: HTMLElement, width: number, height: number, x: number, y: number) {
   const box = target.getBoundingClientRect();
   const scale = Math.min(box.width / width, box.height / height);
@@ -35,6 +38,10 @@ function point(target: HTMLElement, width: number, height: number, x: number, y:
 
 // How often the hub card's picture is refreshed; the same for Windows, SSH and Mac sessions.
 const THUMBNAIL_INTERVAL_MS = 2000;
+const LOG_SAMPLE_MS = 2000;
+// ⌘ works as Ctrl unless turned off in the hub; read at each key, so that every open session follows.
+const MAC_AS_CTRL_KEY = "calabi.rdp.macAsCtrl";
+const macAsCtrl = () => { try { return localStorage.getItem(MAC_AS_CTRL_KEY) !== "0"; } catch { return true; } };
 
 export default function RemoteDesktop({ id, active, native, compare, frameWait, onPreview }: {
   id: string; active: boolean; native: boolean; compare: boolean; frameWait: boolean;
@@ -58,6 +65,39 @@ export default function RemoteDesktop({ id, active, native, compare, frameWait, 
     selection.current++;
   }
   const mac = /Mac/.test(navigator.platform);
+  const log = useRef(new RdpLog());
+  const controls = useRef<RdpControls>();
+  controls.current = {
+    sendSystemAction: action => {
+      release();
+      for (const { code, down } of chord(SYSTEM_KEYS[action])) send(down ? Input.KeyDown : Input.KeyUp, code & 255, code >> 8);
+      log.current.add(`send system_action action=${action}`);
+      canvas.current?.focus({ preventScroll:true }); // typing goes on in what the shortcut opened
+    },
+    macAsCtrl: macAsCtrl(),
+    setMacAsCtrl: on => {
+      release();
+      try { localStorage.setItem(MAC_AS_CTRL_KEY, on ? "1" : "0"); } catch { /* not remembered */ }
+    },
+    getLogs: () => log.current.all(),
+    clearLogs: () => log.current.clear(),
+    logSummary: () => log.current.summary(),
+  };
+  useEffect(() => registerRdpControls(id, () => ({ ...controls.current!, macAsCtrl: macAsCtrl() })), [id]);
+  useEffect(() => {
+    log.current.add(active ? "session in front" : "session in background");
+    let stopped = false;
+    let timer: number;
+    async function sample() {
+      try {
+        const next = await remoteWorkspace<RdpStats>({ op: "rdp_stats", id });
+        if (!stopped) log.current.sample(next, active);
+      } catch { /* The session may be closing. */ }
+      if (!stopped) timer = window.setTimeout(sample, LOG_SAMPLE_MS);
+    }
+    void sample();
+    return () => { stopped = true; window.clearTimeout(timer); };
+  }, [active, id]);
 
   useEffect(() => {
     const activeCanvas = canvas.current;
@@ -245,8 +285,9 @@ export default function RemoteDesktop({ id, active, native, compare, frameWait, 
     queue.current = queue.current.then(async () => {
       if (selected.current && selection.current === generation) {
         await remoteWorkspace({ op:"rdp_input", id, kind, a, b, delta });
+        log.current.input();
       }
-    }).catch(() => {}).finally(() => { pending.current--; });
+    }).catch(error => log.current.input(error || "unknown")).finally(() => { pending.current--; });
   }
   function release() {
     pressed.current.clear();
@@ -286,7 +327,8 @@ export default function RemoteDesktop({ id, active, native, compare, frameWait, 
       event.preventDefault();
       return;
     }
-    if (mac && event.metaKey) {
+    const commandIsCtrl = mac && macAsCtrl();
+    if (commandIsCtrl && event.metaKey) {
       if (["KeyC", "KeyV", "KeyX", "KeyA", "KeyZ", "KeyF", "KeyS"].includes(event.code)) {
         event.preventDefault();
         const redo = event.code === "KeyZ" && event.shiftKey;
@@ -301,8 +343,14 @@ export default function RemoteDesktop({ id, active, native, compare, frameWait, 
       }
       return;
     }
-    if (mac && (event.code === "MetaLeft" || event.code === "MetaRight")) return;
+    if (commandIsCtrl && (event.code === "MetaLeft" || event.code === "MetaRight")) return;
     event.preventDefault();
+    if (mac && event.metaKey && event.code !== "MetaLeft" && event.code !== "MetaRight" && !MODIFIERS.has(event.code)) {
+      // macOS never reports the release of a key pressed together with ⌘.
+      syncShift(event.shiftKey);
+      send(Input.Scan, code & 255, code >> 8);
+      return;
+    }
     // IMEs may consume Shift transitions; retain the physical side when known.
     if (code !== leftShift && code !== rightShift) syncShift(event.shiftKey);
     pressed.current.add(code);

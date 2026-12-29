@@ -73,6 +73,16 @@ func (d *desktopFileAgent) rdpProfileAction(a fileAction) (any, error) {
 		if !member.CanRDPLogin() || member.DeviceKey != a.Peer || member.IP == v.Overlay {
 			continue
 		}
+		if a.Action == "rdp_switch" {
+			if a.RDPProfile != profile || a.RDPPort == 0 || (!member.UnrestrictedRDPLogin() && !slices.Contains(member.RemoteLoginPorts, a.RDPPort)) {
+				return nil, errors.New("remote login target changed")
+			}
+			result, err := filecontrol.Call(d.ctx, d.console, filecontrol.Request{Op: "rdp_switch", Scope: v.Scope, RDPPeer: a.Peer, RDPPort: a.RDPPort})
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"disabled": result.RDPDisabled, "host": member.IP, "local": v.Overlay, "scope": v.Scope, "profile": profile}, nil
+		}
 		if a.Action == "rdp_target" {
 			var ports string
 			if !member.UnrestrictedRDPLogin() {

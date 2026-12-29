@@ -77,6 +77,7 @@ type run struct {
 	config      []byte
 	display     []byte
 	virtual     []byte
+	mode        []byte // the physical screen as last asked for, without a virtual one
 
 	out        *outQueue
 	writerDone chan struct{}
@@ -354,13 +355,14 @@ func (r *run) serve() string {
 	// 3. Start host agent in active Console Session.
 	startCtx, startCancel := context.WithTimeout(ctx, d.StartTimeout)
 	link, err := d.Agent.Start(startCtx, AgentStartOptions{
-		Privacy:       r.privacy,
-		Audio:         r.audio,
-		Files:         r.files,
-		DisplayWidth:  r.askedW,
-		DisplayHeight: r.askedH,
-		DisplayHz:     r.askedHz,
-		DisplayScale:  r.askedScale,
+		Privacy:             r.privacy,
+		GammaRestartPending: r.m.gammaRestartPending(),
+		Audio:               r.audio,
+		Files:               r.files,
+		DisplayWidth:        r.askedW,
+		DisplayHeight:       r.askedH,
+		DisplayHz:           r.askedHz,
+		DisplayScale:        r.askedScale,
 	})
 	startCancel()
 	if err != nil {
@@ -552,6 +554,10 @@ func (r *run) prepareAgent(ctx context.Context) string {
 	if r.virtual != nil {
 		_ = r.link.Send(Frame{Type: TypeVirtualDisplay, Payload: r.virtual})
 	}
+	if r.mode != nil {
+		// The agent before this one put the screen back as it went away.
+		_ = r.link.Send(Frame{Type: TypeDisplayMode, Payload: r.mode})
+	}
 	if r.files {
 		_ = r.link.Send(JSONFrame(TypeFilesOn, map[string]bool{"on": true}))
 	}
@@ -619,6 +625,7 @@ func (r *run) takeCaptureHello(payload []byte) {
 		VideoProtocol  []int                   `json:"video_protocol"`
 		VideoEncoders  []video.CodecCapability `json:"video_encoders"`
 		Privacy        string                  `json:"privacy"`
+		PrivacyExposed string                  `json:"privacy_exposed"`
 		Clipboard      bool                    `json:"clipboard"`
 		ClipboardImage bool                    `json:"clipboard_image"`
 		Audio          bool                    `json:"audio"`
@@ -632,6 +639,17 @@ func (r *run) takeCaptureHello(payload []byte) {
 	switch h.Privacy {
 	case "none", "overlay", "idd_off", "failed", "initializing":
 		r.agentPrivacyState = h.Privacy
+	}
+	if r.privacy && r.m != nil {
+		switch h.PrivacyExposed {
+		case "", "hdr", "restart", "unsupported":
+			r.m.mu.Lock()
+			r.m.privacyLimit = h.PrivacyExposed
+			r.m.mu.Unlock()
+		}
+		if h.PrivacyExposed != "" {
+			r.m.d.Logger.Warn("winremote: privacy cannot hide everything on the physical screens", "reason", h.PrivacyExposed)
+		}
 	}
 	r.agentCapClipboard = h.Clipboard
 	r.agentCapClipboardImage = h.ClipboardImage
@@ -795,14 +813,15 @@ func (r *run) agentLost(ctx context.Context) string {
 	}
 	startCtx, cancel := context.WithTimeout(ctx, r.m.d.StartTimeout)
 	link, err := r.m.d.Agent.Start(startCtx, AgentStartOptions{
-		Privacy:       r.privacy,
-		Audio:         r.audio,
-		Files:         r.files,
-		SignedIn:      signedIn,
-		DisplayWidth:  r.askedW,
-		DisplayHeight: r.askedH,
-		DisplayHz:     r.askedHz,
-		DisplayScale:  r.askedScale,
+		Privacy:             r.privacy,
+		GammaRestartPending: r.m.gammaRestartPending(),
+		Audio:               r.audio,
+		Files:               r.files,
+		SignedIn:            signedIn,
+		DisplayWidth:        r.askedW,
+		DisplayHeight:       r.askedH,
+		DisplayHz:           r.askedHz,
+		DisplayScale:        r.askedScale,
 	})
 	cancel()
 	if err != nil {
@@ -956,12 +975,23 @@ func (r *run) fromController(f Frame) string {
 		}
 	case TypeDisplayMode:
 		var v struct {
-			ID uint32 `json:"id"`
-			W  int    `json:"w"`
-			H  int    `json:"h"`
+			ID    uint32 `json:"id"`
+			W     int    `json:"w"`
+			H     int    `json:"h"`
+			Scale int    `json:"scale"`
 		}
-		if json.Unmarshal(f.Payload, &v) != nil || !r.displayIDs[v.ID] || v.W < 320 || v.W > 16384 || v.H < 200 || v.H > 16384 {
+		if json.Unmarshal(f.Payload, &v) != nil || !r.displayIDs[v.ID] {
 			return ""
+		}
+		// 0 puts back what the screen had before the session.
+		keepSize, keepScale := v.W == 0 && v.H == 0, v.Scale == 0
+		if !keepSize && (v.W < 320 || v.W > 16384 || v.H < 200 || v.H > 16384) || !keepScale && (v.Scale < 100 || v.Scale > 500) {
+			return ""
+		}
+		if keepSize && keepScale {
+			r.mode = nil
+		} else {
+			r.mode = append([]byte(nil), f.Payload...)
 		}
 		if r.link != nil {
 			_ = r.link.Send(f)
@@ -2192,6 +2222,7 @@ func (r *run) recoverPrivacy() {
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	shutdown := r.m.shutdown
+	nextLock := time.Now().Add(lockRetryEvery)
 	// Do not keep a disconnected controller in m.cur for the lifetime of
 	// a failed lock. The manager can supervise at most one isolated guard.
 	var handoff <-chan time.Time
@@ -2218,6 +2249,16 @@ func (r *run) recoverPrivacy() {
 			if observer != nil && observer.safeToRelease() {
 				r.closeAgent()
 				return
+			}
+			// Windows ignores a lock while it goes to sleep or wakes up, and local input is
+			// blocked: without another try the screen would stay black for good.
+			if now := time.Now(); !now.Before(nextLock) {
+				if r.confirmLock(time.Second) != lockFailed {
+					r.m.d.Logger.Info("winremote: privacy lock confirmed on a later try")
+					r.closeAgent()
+					return
+				}
+				nextLock = time.Now().Add(lockRetryEvery)
 			}
 		case <-shutdown:
 			if observer != nil && observer.safeToRelease() {
@@ -2248,6 +2289,8 @@ func (r *run) recoverPrivacy() {
 		}
 	}
 }
+
+const lockRetryEvery = 2 * time.Second
 
 func (r *run) detachPrivacy() bool {
 	link, ok := r.link.(interface{ detachPrivacy() bool })

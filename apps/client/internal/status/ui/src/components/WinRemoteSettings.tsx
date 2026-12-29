@@ -65,6 +65,11 @@ export default function WinRemoteSettings() {
                 : status.unsupported_reason || t("macRemote.win.settings.unsupported")}
             </Text>
           </div>
+          {supported && status.enabled && ["restart", "hdr", "unsupported"].includes(status.privacy_limit ?? "") && (
+            <div>
+              <Text type="warning" style={{ fontSize: 12 }}>{t(`macRemote.win.settings.privacyLimit.${status.privacy_limit}`)}</Text>
+            </div>
+          )}
           {status.problem && (
             <div>
               <Text type="warning" style={{ fontSize: 12 }}>{status.problem}</Text>

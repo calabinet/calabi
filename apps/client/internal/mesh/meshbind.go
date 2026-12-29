@@ -79,6 +79,7 @@ type meshBind struct {
 	// bind with no direct transport attached behaves exactly like the relay-only
 	// bind that came before it.
 	dmu sync.Mutex
+	rdp atomic.Pointer[rdpSwitchSession]
 	// direct is the shared UDP socket that also carries STUN/DISCO; nil until
 	// attachDirect (and again after detachDirect, e.g. a control-plane reconnect).
 	direct *magicSock
@@ -224,6 +225,17 @@ func (b *meshBind) attachDirect(ms *magicSock, paths pathFinder) {
 
 	ms.setWGHandler(b.deliverDirect)
 	ms.setSourceHandler(b.noteDiscoSource)
+	ms.mu.Lock()
+	ms.onRDP = func(sender meshproto.DiscoKey, msg discoMessage) {
+		b.dmu.Lock()
+		node, known := b.keyOf[sender]
+		active := b.direct == ms && !b.directOff
+		b.dmu.Unlock()
+		if s := b.rdp.Load(); s != nil && known && active && s.key == ms.disco {
+			s.receive(node, sender, msg, false)
+		}
+	}
+	ms.mu.Unlock()
 	if p, ok := paths.(*discoProber); ok && p.scheduler != nil {
 		ms.setPingHandler(p.scheduler.request)
 		ms.setPongQueue(p.scheduler.queuePong)
@@ -496,14 +508,21 @@ func (b *meshBind) handleRelayDisco(src meshproto.NodeKey, pkt []byte) {
 		wantDisco, known = b.discoOf[src]
 	}
 	b.dmu.Unlock()
-	if ms == nil || directOff {
+	session := b.rdp.Load()
+	if session == nil && (ms == nil || directOff) {
 		return
 	}
 	if !known {
 		b.warnRelayDiscoDrop("unknown_peer", src, meshproto.DiscoKey{}, meshproto.DiscoKey{})
 		return
 	}
-	sender, msg, ok := openDisco(ms.disco, pkt)
+	var key DiscoPrivateKey
+	if session != nil {
+		key = session.key
+	} else {
+		key = ms.disco
+	}
+	sender, msg, ok := openDisco(key, pkt)
 	if !ok {
 		b.warnRelayDiscoDrop("decrypt_failed", src, wantDisco, meshproto.DiscoKey{})
 		return
@@ -512,7 +531,11 @@ func (b *meshBind) handleRelayDisco(src meshproto.NodeKey, pkt []byte) {
 		b.warnRelayDiscoDrop("disco_key_mismatch", src, wantDisco, sender)
 		return
 	}
-	if msg.Type != discoCallMeMaybe {
+	if session != nil && (msg.Type == discoRDPQuery || msg.Type == discoRDPReply) {
+		session.receive(src, sender, msg, true)
+		return
+	}
+	if ms == nil || directOff || msg.Type != discoCallMeMaybe {
 		return
 	}
 	if p, ok := paths.(*discoProber); ok && p.scheduler != nil {

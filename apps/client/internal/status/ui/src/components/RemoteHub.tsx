@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { canSelectDisplay, macControlsOf, subscribeMacControls } from "../lib/macRemote/registry";
+import { rdpControlsOf, subscribeRdpControls } from "../lib/rdpControls";
 import { RDP_SCALES, resolutionsFor } from "../api/rdpDisplay";
 import { DEFAULT_STREAM_EDGE, streamShortfall } from "../lib/macRemote/displayFit";
 import "./RemoteHub.css";
@@ -79,17 +80,23 @@ export default function RemoteHub({ sessions, active, previews, fullscreen, info
   };
   useEffect(() => () => { window.clearTimeout(hideTimer.current); window.clearTimeout(closeTimer.current); }, []);
   useEffect(() => subscribeMacControls(() => tick(n => n + 1)), []);
+  useEffect(() => subscribeRdpControls(() => tick(n => n + 1)), []);
   const session = sessions.find(s => s.id === active);
   const isNative = session?.protocol === "mac" || session?.protocol === "win_native";
   const mac = isNative ? macControlsOf(session.id) : null;
   const isWinNative = mac?.targetOS === "windows" || session?.protocol === "win_native";
   const hasInfo = session?.protocol === "rdp" || isNative;
   const rdp = session?.protocol === "rdp";
-  const showInput = !!mac && (isWinNative || !isMacController());
+  // An office session offers the same system shortcuts and log as a native one.
+  const office = rdp ? rdpControlsOf(session.id) : null;
+  const showInput = !!office || (!!mac && (isWinNative || !isMacController()));
+  const systemAction = office?.sendSystemAction ?? mac?.sendSystemAction;
+  const commandIsCtrl = office ? office.macAsCtrl : !!mac?.ctrlAsCmd;
+  const logs = office ?? mac;
   const shown: Panel =
     panel === "display" && (mac || rdp) ? "display"
     : panel === "input" && showInput ? "input"
-    : panel === "logs" && mac ? "logs"
+    : panel === "logs" && logs ? "logs"
     : null;
 
   // Refresh the diagnostic log panel every second while it is open.
@@ -145,7 +152,7 @@ export default function RemoteHub({ sessions, active, previews, fullscreen, info
       {(mac || rdp) && <button type="button" className="hub-tool" aria-pressed={shown === "display"} title={t("macRemote.hub.display")} onClick={() => toggle("display")}>{icons.display}</button>}
       {showInput && <button type="button" className="hub-tool" aria-pressed={shown === "input"} title={t("macRemote.hub.input")} onClick={() => toggle("input")}>{icons.input}</button>}
       {hasInfo && <button type="button" className="hub-tool" aria-pressed={infoOpen} title={t("macRemote.hub.info")} onClick={onInfo}>{icons.info}</button>}
-      {mac && <button type="button" className="hub-tool" aria-pressed={shown === "logs"} title={t("macRemote.hub.logs")} onClick={() => toggle("logs")}>{icons.logs}</button>}
+      {logs && <button type="button" className="hub-tool" aria-pressed={shown === "logs"} title={t("macRemote.hub.logs")} onClick={() => toggle("logs")}>{icons.logs}</button>}
       {session?.protocol === "ssh" && <button type="button" className="hub-tool" aria-pressed={filesOpen} title={t("macRemote.hub.files")} onClick={onFiles}>{icons.files}</button>}
       {(mac || rdp || hasInfo || session?.protocol === "ssh") && <hr />}
       <button type="button" className="hub-tool" aria-keyshortcuts="F11" title={t(fullscreen ? "macRemote.hub.exitFullscreen" : "macRemote.hub.fullscreen")} onClick={onFullscreen}>{fullscreen ? icons.exit : icons.full}</button>
@@ -159,8 +166,8 @@ export default function RemoteHub({ sessions, active, previews, fullscreen, info
       const scale = mac ? mac.scale : session.scale ?? null;
       const pickResolution = (size: [number, number] | null) => mac ? mac.setResolution(size) : onResolution(session.id, size);
       // A Windows computer makes up its own display, so 4K is offered whatever this screen is.
-      const sizes = resolutionsFor(window.screen.width * (window.devicePixelRatio || 1), window.screen.height * (window.devicePixelRatio || 1), resolution);
-      if (isWinNative && !sizes.some(([w, h]) => w === 3840 && h === 2160)) sizes.push([3840, 2160]);
+      const sizes = mac?.hostSizes ? [...mac.hostSizes] : resolutionsFor(window.screen.width * (window.devicePixelRatio || 1), window.screen.height * (window.devicePixelRatio || 1), resolution);
+      if (isWinNative && !mac?.hostSizes && !sizes.some(([w, h]) => w === 3840 && h === 2160)) sizes.push([3840, 2160]);
       const chooseResolution = ([w, h]: readonly [number, number]) => {
         const large = isWinNative && Math.max(w, h) > DEFAULT_STREAM_EDGE && !(resolution?.[0] === w && resolution?.[1] === h);
         setAskLarge(large ? [w, h] : null);
@@ -174,7 +181,7 @@ export default function RemoteHub({ sessions, active, previews, fullscreen, info
         <h4>{t("macRemote.hub.display")}<small>{session.name}</small></h4>
         <div className="hub-label">{t("macRemote.hub.resolution")}</div>
         <div className="hub-chips">
-          <button type="button" aria-pressed={!resolution} onClick={() => { setAskLarge(null); pickResolution(null); }}>{t("macRemote.hub.follow")}</button>
+          <button type="button" aria-pressed={!resolution} onClick={() => { setAskLarge(null); pickResolution(null); }}>{t(mac?.hostSizes ? "macRemote.hub.hostOwn" : "macRemote.hub.follow")}</button>
           {/* The screen this window is on, in physical pixels. */}
           {sizes.map(([w, h]) => <button key={`${w}x${h}`} type="button"
             aria-pressed={resolution?.[0] === w && resolution?.[1] === h}
@@ -187,11 +194,11 @@ export default function RemoteHub({ sessions, active, previews, fullscreen, info
             <button type="button" onClick={() => setAskLarge(null)}>{t("macRemote.hub.fps120No")}</button>
           </div>
         </div>}
-        <p className="hub-note">{t(mac?.mode ? "macRemote.hub.macResolutionHint" : "macRemote.hub.resolutionHint")}</p>
+        <p className="hub-note">{t(mac?.hostSizes ? "macRemote.hub.hostScreenHint" : mac?.mode ? "macRemote.hub.macResolutionHint" : "macRemote.hub.resolutionHint")}</p>
         <div className="hub-label">{t("macRemote.hub.scale")}</div>
         <div className="hub-chips">
-          <button type="button" aria-pressed={!scale} onClick={() => pickScale(null)}>{t("macRemote.hub.follow")}</button>
-          {RDP_SCALES.map(v => <button key={v} type="button" aria-pressed={scale === v} onClick={() => pickScale(v)}>{v}%</button>)}
+          <button type="button" aria-pressed={!scale} onClick={() => pickScale(null)}>{t(mac?.hostSizes ? "macRemote.hub.hostOwn" : "macRemote.hub.follow")}</button>
+          {(mac?.hostScales ?? RDP_SCALES).map(v => <button key={v} type="button" aria-pressed={scale === v} onClick={() => pickScale(v)}>{v}%</button>)}
         </div>
         {!mac?.mode && <p className="hub-note">{t("macRemote.hub.scaleHint")}</p>}
         {mac?.mode && <p className="hub-note">{t("macRemote.hub.macModeHint", { size: mac.mode ? `${mac.mode.w}×${mac.mode.h}` : "—" })}</p>}
@@ -253,32 +260,33 @@ export default function RemoteHub({ sessions, active, previews, fullscreen, info
       </section>;
     })()}
 
-    {shown === "input" && showInput && mac && <section className="hub-panel" aria-label={t("macRemote.hub.input")}>
+    {shown === "input" && showInput && (mac || office) && <section className="hub-panel" aria-label={t("macRemote.hub.input")}>
       <h4>{t("macRemote.hub.input")}<small>{session?.name}</small></h4>
-      {isWinNative ? <>
-        {mac.sendSystemAction && <>
+      {isWinNative || office ? <>
+        {systemAction && <>
           <div className="hub-label">{t("macRemote.win.systemActions")}</div>
           <div className="hub-chips">
-            <button type="button" onClick={() => mac.sendSystemAction!("sas")}>{t("macRemote.win.actionSas")}</button>
-            <button type="button" onClick={() => mac.sendSystemAction!("win_key")}>{t("macRemote.win.actionWin")}</button>
-            <button type="button" onClick={() => mac.sendSystemAction!("task_manager")}>{t("macRemote.win.actionTaskMgr")}</button>
-            <button type="button" onClick={() => mac.sendSystemAction!("lock")}>{t("macRemote.win.actionLock")}</button>
+            <button type="button" onClick={() => systemAction("sas")}>{t("macRemote.win.actionSas")}</button>
+            <button type="button" onClick={() => systemAction("win_key")}>{t("macRemote.win.actionWin")}</button>
+            <button type="button" onClick={() => systemAction("task_manager")}>{t("macRemote.win.actionTaskMgr")}</button>
+            <button type="button" onClick={() => systemAction("lock")}>{t("macRemote.win.actionLock")}</button>
           </div>
         </>}
         {isMacController() && <>
           <label className="hub-switch"><span>{t("macRemote.win.macAsCtrl")}</span>
-            <input type="checkbox" role="switch" checked={mac.ctrlAsCmd} onChange={e => mac.setCtrlAsCmd(e.target.checked)} /></label>
-          <p className="hub-note">{t(mac.ctrlAsCmd ? "macRemote.win.macAsCtrlOnHint" : "macRemote.win.macAsCtrlOffHint")}</p>
+            <input type="checkbox" role="switch" checked={commandIsCtrl}
+              onChange={e => { office ? office.setMacAsCtrl(e.target.checked) : mac?.setCtrlAsCmd(e.target.checked); tick(n => n + 1); }} /></label>
+          <p className="hub-note">{t(!commandIsCtrl ? "macRemote.win.macAsCtrlOffHint" : office ? "macRemote.win.officeMacAsCtrlOnHint" : "macRemote.win.macAsCtrlOnHint")}</p>
         </>}
-      </> : <>
+      </> : mac && <>
         <label className="hub-switch"><span>{t("macRemote.hub.ctrl")}</span>
           <input type="checkbox" role="switch" checked={mac.ctrlAsCmd} onChange={e => mac.setCtrlAsCmd(e.target.checked)} /></label>
         <p className="hub-note">{t(mac.ctrlAsCmd ? "macRemote.hub.ctrlOnHint" : "macRemote.hub.ctrlOffHint")}</p>
       </>}
     </section>}
-    {shown === "logs" && mac && (() => {
-      const summary = mac.logSummary();
-      const lines = mac.getLogs();
+    {shown === "logs" && logs && (() => {
+      const summary = logs.logSummary();
+      const lines = logs.getLogs();
       const copyAll = () => {
         const text = [summary, ...lines].join("\n");
         void navigator.clipboard?.writeText(text).then(() => {
@@ -292,7 +300,7 @@ export default function RemoteHub({ sessions, active, previews, fullscreen, info
         <pre className="hub-log-body">{lines.length ? lines.join("\n") : t("macRemote.hub.logsEmpty")}</pre>
         <div className="hub-chips">
           <button type="button" onClick={copyAll}>{t(logsCopied ? "macRemote.hub.logsCopied" : "macRemote.hub.logsCopy")}</button>
-          <button type="button" onClick={() => { mac.clearLogs(); tick(n => n + 1); }}>{t("macRemote.hub.logsClear")}</button>
+          <button type="button" onClick={() => { logs.clearLogs(); tick(n => n + 1); }}>{t("macRemote.hub.logsClear")}</button>
         </div>
       </section>;
     })()}

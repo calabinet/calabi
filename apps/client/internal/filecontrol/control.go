@@ -26,6 +26,7 @@ type Peer struct {
 	ExpiresUnix int64              `json:"expires_unix"`
 }
 type Snapshot struct {
+	RDPDisabled  bool     `json:"rdp_disabled,omitempty"`
 	AccountID    int64    `json:"account_id,omitempty"`
 	Registration int64    `json:"registration,omitempty"`
 	ReceiveEpoch int64    `json:"receive_epoch,omitempty"`
@@ -39,8 +40,9 @@ type Snapshot struct {
 	Peers        []Peer   `json:"peers"`
 }
 type Source struct {
-	View    func() (Snapshot, error)
-	Publish func(context.Context, string, *meshpb.FileTransferInfo) error
+	RDPDisabled func(context.Context, string, meshproto.NodeKey, uint16) bool
+	View        func() (Snapshot, error)
+	Publish     func(context.Context, string, *meshpb.FileTransferInfo) error
 	// Receiving adjusts only the installer's fixed file-port firewall rule.
 	// No caller-supplied address, executable or port is passed to it.
 	Receiving func(context.Context, bool) error
@@ -71,6 +73,8 @@ func (m Member) CanRDPLogin() bool {
 }
 
 type Request struct {
+	RDPPeer string `json:"rdp_peer,omitempty"`
+	RDPPort uint16 `json:"rdp_port,omitempty"`
 	// Private authenticated IPC only; never changes the advertised file or
 	// assistance permissions. Uses the same fixed, mesh-only listener rule.
 	ClipboardListening bool                     `json:"clipboard_listening,omitempty"`
@@ -158,6 +162,13 @@ func (c *Control) Handle(ctx context.Context, principal string, req Request) Res
 	view, err := c.Source.View()
 	if err != nil {
 		return fail(err)
+	}
+	if req.Op == "rdp_switch" {
+		key, err := meshproto.ParseNodeKey(req.RDPPeer)
+		if err != nil || req.RDPPort == 0 || c.Source.RDPDisabled == nil || !view.Ready || req.Scope != view.Scope || req.Scope == "" {
+			return fail(errors.New("invalid RDP switch query"))
+		}
+		return Response{Snapshot: Snapshot{RDPDisabled: c.Source.RDPDisabled(ctx, view.Scope, key, req.RDPPort)}}
 	}
 	if req.Op == "snapshot" {
 		c.mu.Lock()

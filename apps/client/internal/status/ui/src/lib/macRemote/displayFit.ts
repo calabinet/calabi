@@ -143,14 +143,28 @@ export function windowsDisplayRequest(
 }
 
 export function displayWarnings(info: Record<string, unknown>) {
+  const own = info.virtual === false; // the computer's own screen, not a made-up one
   const warnings: { key: string; asked: number; got: number }[] = [];
   const hz = Number(info.requested_hz), actualHz = Number(info.refresh_hz) || 0;
   const scale = Number(info.requested_scale), actualScale = Number(info.actual_scale) || 0;
   if (hz > 0 && (!actualHz || actualHz < hz - 1)) {
-    warnings.push({ key: actualHz ? "refreshShort" : "refreshUnknown", asked: hz, got: actualHz });
+    warnings.push({ key: own ? "screenRefreshShort" : actualHz ? "refreshShort" : "refreshUnknown", asked: hz, got: actualHz });
   }
   if (scale > 0 && actualScale !== scale) {
-    warnings.push({ key: actualScale ? "scaleMismatch" : "scaleUnknown", asked: scale, got: actualScale });
+    warnings.push({ key: own ? "screenScaleFailed" : actualScale ? "scaleMismatch" : "scaleUnknown", asked: scale, got: actualScale });
   }
   return warnings;
+}
+
+/** A physical Windows screen as it should be; 0 for what it had before the session. */
+export interface PhysicalRequest { id: number; w: number; h: number; scale: number }
+
+/** What to send for the choices made, or null when nothing is to change. A screen is left alone until
+ *  something is chosen for it, and put back when both choices are taken back. */
+export function physicalRequest(
+  last: PhysicalRequest | null, id: number, resolution: readonly [number, number] | null, scale: number | null,
+): PhysicalRequest | null {
+  const next = { id, w: resolution?.[0] ?? 0, h: resolution?.[1] ?? 0, scale: scale ?? 0 };
+  const now = last?.id === id ? last : { id, w: 0, h: 0, scale: 0 };
+  return next.w === now.w && next.h === now.h && next.scale === now.scale ? null : next;
 }

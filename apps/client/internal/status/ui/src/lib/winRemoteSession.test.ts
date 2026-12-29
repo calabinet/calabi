@@ -4,6 +4,7 @@ import { canSelectDisplay, drainWindowsSessions, registerMacControls, type MacCo
 import { T, scrollPayload, keyHidPayload, buttonPayload, decodeFrame, encodeFrame, failureKind, movePayload } from "./macRemote/protocol.ts";
 import { cursorCss, parseCursor } from "./macRemote/cursor.ts";
 import { isBrowserPasteShortcut, resolveBrowserPasteAction } from "./macRemote/browserPaste.ts";
+import { physicalRequest } from "./macRemote/displayFit.ts";
 import { MacSession, endedReasonKey } from "./macRemote/session.ts";
 
 class FakeSocket {
@@ -222,6 +223,17 @@ test("Windows native session direct connect sends privacy, tracks Winlogon/syste
     assert.equal(s.desktop, "winlogon");
     assert.ok(stateChanges > before);
     assert.match(s.diagnosticSummary(), /desktop=winlogon privacy=overlay/);
+    assert.equal(s.privacyExposed, "");
+
+    // The other screen cannot be hidden completely, until the host says it can.
+    const told = stateChanges;
+    ws.frame(T.stats, { desktop: "winlogon", privacy: "overlay", privacy_exposed: "restart", locked: true });
+    assert.equal(s.privacyExposed, "restart");
+    assert.equal(stateChanges, told + 1);
+    ws.frame(T.stats, { privacy: "overlay" });
+    assert.equal(s.privacyExposed, "restart", "a report without the field changes nothing");
+    ws.frame(T.stats, { desktop: "winlogon", privacy: "overlay", privacy_exposed: "", locked: true });
+    assert.equal(s.privacyExposed, "");
 
     // Send system action (Ctrl+Alt+Del).
     s.sendSystemAction("sas");
@@ -713,5 +725,66 @@ test("Windows stays covered while the password is typed, until the desktop is re
   } finally {
     mock.timers.reset();
     (globalThis as { WebSocket?: unknown }).WebSocket = prevWS;
+  }
+});
+
+test("a physical Windows screen is left alone until something is chosen, then put back", () => {
+  assert.equal(physicalRequest(null, 1, null, null), null);
+  const first = physicalRequest(null, 1, [1920, 1080], null);
+  assert.deepEqual(first, { id: 1, w: 1920, h: 1080, scale: 0 });
+  assert.equal(physicalRequest(first, 1, [1920, 1080], null), null);
+  assert.deepEqual(physicalRequest(first, 1, [1920, 1080], 150), { id: 1, w: 1920, h: 1080, scale: 150 });
+  assert.deepEqual(physicalRequest(first, 1, null, null), { id: 1, w: 0, h: 0, scale: 0 });
+  // Another screen starts from its own settings.
+  assert.equal(physicalRequest(first, 2, null, null), null);
+});
+
+test("a Windows service stopping for an update is reconnected to, unless the lock is unconfirmed", async () => {
+  const prev = (globalThis as { WebSocket?: unknown }).WebSocket;
+  (globalThis as { WebSocket?: unknown }).WebSocket = FakeSocket;
+  try {
+    for (const [end, view] of [
+      [{ reason: "daemon stopping" }, "connecting"],
+      [{ reason: "daemon stopping (privacy lock UNCONFIRMED)", lock_confirmed: false }, "ended"],
+      [{ reason: "remote control disabled" }, "ended"],
+    ] as const) {
+      const s = new MacSession({ targetOS: "windows", onState() {}, canvas: () => null, token: async () => "t",
+        url: "ws://localhost", peer: "test", name: "test" });
+      void s.connect({ account: "", password: "", auto: false, privacy: true });
+      await flush();
+      const ws = FakeSocket.all.at(-1)!;
+      ws.onopen?.();
+      ws.frame(T.ready, { os: "windows", video_protocol: 2, displays: [] });
+      ws.frame(T.end, end);
+      assert.equal(s.view.k, view, end.reason);
+      s.disconnect();
+    }
+  } finally { (globalThis as { WebSocket?: unknown }).WebSocket = prev; }
+});
+
+test("a silent computer is said to be unresponsive until something arrives, not during a sign-in", async () => {
+  const prev = (globalThis as { WebSocket?: unknown }).WebSocket;
+  (globalThis as { WebSocket?: unknown }).WebSocket = FakeSocket;
+  mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
+  try {
+    for (const password of ["", "secret"]) {
+      const s = new MacSession({ targetOS: "windows", onState() {}, canvas: () => null, token: async () => "t",
+        url: "ws://localhost", peer: "test", name: "test", videoProbeCheck: async () => ({ supported: true }) });
+      void s.connect({ account: password ? "me" : "", password, auto: false, privacy: false });
+      await flush();
+      const ws = FakeSocket.all.at(-1)!;
+      ws.onopen?.();
+      ws.frame(T.ready, { os: "windows", video_protocol: 2, displays: [] });
+      for (let i = 0; i < 5; i++) { mock.timers.tick(2000); ws.frame(T.ping); }
+      assert.equal(s.networkStalled, false);
+      mock.timers.tick(4000);
+      assert.equal(s.networkStalled, !s.signingIn);
+      ws.frame(T.ping);
+      assert.equal(s.networkStalled, false);
+      s.disconnect();
+    }
+  } finally {
+    mock.timers.reset();
+    (globalThis as { WebSocket?: unknown }).WebSocket = prev;
   }
 });

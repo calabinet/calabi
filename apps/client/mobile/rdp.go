@@ -136,6 +136,43 @@ func decodeRDP(r *http.Request, out any) error {
 	return nil
 }
 
+// Only the user-selected Office target is queried. Listing devices, looking
+// up credentials and verifying existing sessions never contact the peer.
+func (c *Core) handleRDPSwitch(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Key  string `json:"device_key"`
+		Port uint16 `json:"port"`
+	}
+	if decodeRDP(r, &in) != nil || in.Key == "" || in.Port == 0 {
+		writeError(w, 400, "invalid RDP request")
+		return
+	}
+	disabled := false
+	e, _, scope, _, peers, err := c.rdpPeers()
+	if err == nil && e != nil {
+		for _, p := range peers {
+			if p.NodeKey.String() != in.Key {
+				continue
+			}
+			reason := rdpReason(p)
+			if reason != "" && reason != "certificate_unavailable" {
+				break
+			}
+			if !p.SameOwner && !slices.Contains(p.RemoteLoginToPeer, in.Port) {
+				break
+			}
+			e.mu.Lock()
+			ctrl := e.ctrl
+			e.mu.Unlock()
+			if ctrl != nil && c.currentEngine() == e && c.fileContext() == scope {
+				disabled = ctrl.RDPDisabled(r.Context(), p.NodeKey, in.Port)
+			}
+			break
+		}
+	}
+	writeJSON(w, 200, map[string]bool{"disabled": disabled})
+}
+
 func (c *Core) handleRDPPrepare(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Key       string `json:"device_key"`

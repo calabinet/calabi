@@ -26,6 +26,8 @@ type AgentStartOptions struct {
 	// SignedIn marks a restart after the remote user signed in at the logon screen: the
 	// session they just opened must not be locked while the previous agent's leftovers are cleared.
 	SignedIn bool
+	// GammaRestartPending passes on Deps.GammaRestartPending.
+	GammaRestartPending bool
 
 	// DisplayWidth and DisplayHeight are the size the controller is going to ask for, if it said:
 	// the virtual monitor is plugged in at it, sparing the unplug and replug a change would take.

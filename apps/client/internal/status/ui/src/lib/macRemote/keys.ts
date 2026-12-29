@@ -23,7 +23,7 @@ export const macKeyCodes: Record<string, number> = {
 export const FLAG = { caps: 0x10000, shift: 0x20000, control: 0x40000, option: 0x80000, command: 0x100000 } as const;
 
 /**
- * Not a CGEventFlag: a Windows file-manager key (Delete, Shift+Delete, Enter, Alt+Enter). The Mac
+ * Not a CGEventFlag: a Windows file-manager key (Delete, Shift+Delete, Enter, Alt+Enter, F2). The Mac
  * turns it into Finder's command when Finder is in front and nothing is being typed, and drops the
  * bit otherwise.
  */

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/calabinet/calabi/apps/client/internal/hostnet"
+	"github.com/calabinet/calabi/apps/client/internal/rdpconfig"
 	"github.com/calabinet/calabi/apps/client/internal/wake"
 	meshproto "github.com/calabinet/calabi/pkg/mesh-proto"
 )
@@ -302,6 +303,12 @@ func (c *Controller) Run(ctx context.Context) error {
 	c.registered.Store(true)
 	c.Logger.Info("mesh node registered", "node_id", reg.NodeID, "overlay", reg.Overlay, "by_proof_alone", reg.Reauth)
 
+	// The system daemon has a mesh session even before interactive logon.
+	// Attach independently of the user agent and direct UDP availability.
+	if wg, ok := c.Datapath.(*WGDatapath); ok && wg.bind != nil && !c.disco.IsZero() {
+		defer c.attachRDPSwitch(ctx, wg, rdpconfig.Current)()
+	}
+
 	// Open the direct-path UDP socket and advertise our candidate endpoints so
 	// peers can (from the probe slice on) reach us directly.
 	// Best-effort: if the socket can't open, we log and keep working over the relay
@@ -564,12 +571,11 @@ func (c *Controller) Run(ctx context.Context) error {
 		// Probe peers' endpoints immediately on a fresh netmap (new peers / new
 		// endpoints), in addition to the prober's periodic tick.
 		c.setPeers(nm.Peers)
-		if prober != nil {
-			c.fileTransferMap.Store(nm.FileTransferSupported)
-			c.fileRelayLimit.Store(nm.RelayBandwidthKbps)
-			if prober.scheduler == nil {
-				prober.Probe(nm.Peers)
-			}
+		// Desktop IPC also needs the membership snapshot on relay-only nodes.
+		c.fileTransferMap.Store(nm.FileTransferSupported)
+		c.fileRelayLimit.Store(nm.RelayBandwidthKbps)
+		if prober != nil && prober.scheduler == nil {
+			prober.Probe(nm.Peers)
 		}
 	}, onGrant)
 }

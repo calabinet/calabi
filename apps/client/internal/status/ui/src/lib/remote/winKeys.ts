@@ -21,7 +21,7 @@ export const winHidCodes: Record<string, number> = {
   Backslash: 0x31, IntlHash: 0x32, Semicolon: 0x33, Quote: 0x34, Backquote: 0x35,
   Comma: 0x36, Period: 0x37, Slash: 0x38, CapsLock: 0x39,
 
-  // Function keys-F12 (0x3A..=0x45)
+  // Function keys F1-F12 (0x3A..=0x45)
   F1: 0x3a, F2: 0x3b, F3: 0x3c, F4: 0x3d, F5: 0x3e, F6: 0x3f,
   F7: 0x40, F8: 0x41, F9: 0x42, F10: 0x43, F11: 0x44, F12: 0x45,
 
@@ -142,7 +142,7 @@ export class WinKeyMapper {
       return steps;
     }
 
-    // 2. ⌘+Q -> Alt+ (one-shot, ignores key repeat).
+    // 2. ⌘+Q -> Alt+F4 (one-shot, ignores key repeat).
     if (code === "KeyQ" && e.metaKey && !e.altKey && !e.shiftKey) {
       this.active.set(code, { kind: "oneshot" });
       if (e.repeat) return steps;

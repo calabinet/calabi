@@ -82,6 +82,10 @@ type Config struct {
 	DialTimeout time.Duration
 	// WriteTimeout bounds one write to the page.
 	WriteTimeout time.Duration
+	// QuietAfter is how long a host may say nothing before it is asked whether it is still there,
+	// and ProbeTimeout how long it has to answer.
+	QuietAfter   time.Duration
+	ProbeTimeout time.Duration
 	// PictureEvery is the shortest time between two login window pictures.
 	PictureEvery time.Duration
 	// Port is the remote host TCP port (defaults to 17403 for Mac; 17404 for Windows).
@@ -114,6 +118,12 @@ func New(cfg Config) *Service {
 	}
 	if cfg.WriteTimeout <= 0 {
 		cfg.WriteTimeout = 5 * time.Second
+	}
+	if cfg.QuietAfter <= 0 {
+		cfg.QuietAfter = defaultQuietAfter
+	}
+	if cfg.ProbeTimeout <= 0 {
+		cfg.ProbeTimeout = defaultProbeTimeout
 	}
 	if cfg.PictureEvery <= 0 {
 		cfg.PictureEvery = 250 * time.Millisecond
@@ -285,7 +295,8 @@ func (s *Service) serve(ws *websocket.Conn) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), s.cfg.DialTimeout)
 	dialStart := time.Now()
-	conn, err := s.cfg.Dial(ctx, net.JoinHostPort(ip.String(), strconv.Itoa(s.cfg.Port)))
+	addr := net.JoinHostPort(ip.String(), strconv.Itoa(s.cfg.Port))
+	conn, err := s.cfg.Dial(ctx, addr)
 	dialMS := time.Since(dialStart).Milliseconds()
 	cancel()
 	if err != nil {
@@ -377,7 +388,11 @@ func (s *Service) serve(ws *websocket.Conn) {
 		s.serveLogin(pg, ws, conn, first, answer.Payload)
 		return
 	}
-	s.pipe(pg, ws, conn)
+	heard := newHeardConn(conn)
+	ended := make(chan struct{})
+	defer close(ended)
+	go s.watch(heard, addr, ended)
+	s.pipe(pg, ws, heard)
 }
 
 func isTimeout(err error) bool {

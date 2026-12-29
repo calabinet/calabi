@@ -39,6 +39,8 @@ const (
 	discoPing        discoMsgType = 1
 	discoPong        discoMsgType = 2
 	discoCallMeMaybe discoMsgType = 3
+	discoRDPQuery    discoMsgType = 4
+	discoRDPReply    discoMsgType = 5
 
 	// callMeMaybeMaxEndpoints bounds the endpoint list carried in a relay-borne
 	// CallMeMaybe frame so the control datagram always stays small (<400 bytes).
@@ -54,17 +56,19 @@ func newDiscoTxID() (discoTxID, error) {
 	return t, err
 }
 
-// discoMessage is a DISCO ping, pong, or relay-borne CallMeMaybe trigger.
+// discoMessage carries path discovery or an on-demand RDP switch check.
 // Src is set only on a pong: the address the ponger saw the ping arrive from,
 // so the pinger learns which candidate endpoint reached the peer (and its
 // per-peer reflexive address). Endpoints is set only on CallMeMaybe: the
 // sender's current candidate endpoints (public reflexive first) so both sides
 // can align their UDP hole-punching window over the relay.
 type discoMessage struct {
-	Type      discoMsgType
-	Tx        discoTxID
-	Src       netip.AddrPort
-	Endpoints []netip.AddrPort
+	Type       discoMsgType
+	Tx         discoTxID
+	Src        netip.AddrPort
+	Endpoints  []netip.AddrPort
+	RDPPort    uint16
+	RDPEnabled bool
 }
 
 func appendDiscoAddrPort(b []byte, ap netip.AddrPort) []byte {
@@ -143,6 +147,16 @@ func encodeDiscoMessage(m discoMessage) []byte {
 	b := make([]byte, 0, 1+12+19)
 	b = append(b, byte(m.Type))
 	b = append(b, m.Tx[:]...)
+	if m.Type == discoRDPQuery || m.Type == discoRDPReply {
+		b = binary.BigEndian.AppendUint16(b, m.RDPPort)
+		if m.Type == discoRDPReply {
+			if m.RDPEnabled {
+				return append(b, 1)
+			}
+			return append(b, 0)
+		}
+		return b
+	}
 	if m.Type == discoPong && m.Src.IsValid() {
 		b = appendDiscoAddrPort(b, m.Src)
 	}
@@ -155,6 +169,14 @@ func decodeDiscoMessage(b []byte) (discoMessage, bool) {
 	}
 	m := discoMessage{Type: discoMsgType(b[0])}
 	switch m.Type {
+	case discoRDPQuery, discoRDPReply:
+		if m.Type == discoRDPQuery && len(b) != 15 || m.Type == discoRDPReply && (len(b) != 16 || b[15] > 1) {
+			return discoMessage{}, false
+		}
+		copy(m.Tx[:], b[1:13])
+		m.RDPPort = binary.BigEndian.Uint16(b[13:15])
+		m.RDPEnabled = m.Type == discoRDPReply && b[15] == 1
+		return m, m.RDPPort != 0
 	case discoPing:
 		if len(b) < 13 {
 			return discoMessage{}, false

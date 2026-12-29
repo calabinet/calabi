@@ -54,16 +54,20 @@ func newWinRemote(logger *slog.Logger, source any, dataDir string) *winRemote {
 		store = &winsession.Store{Path: filepath.Join(dataDir, "win-remote.json")}
 		logger = winsession.Journal(logger, filepath.Join(dataDir, "win-remote-session.log"))
 	}
+	if exe := winsession.DiscoverAgentExe(); inSession0 && exe != "" {
+		go winsession.FinishRestores(exe, logger)
+	}
 	return &winRemote{m: winsession.NewManager(winsession.Deps{
-		Store:       store,
-		Agent:       agent,
-		UserHelper:  userHelper,
-		FocusHelper: focusHelper,
-		Locker:      winsession.ConsoleSessionLocker{FromSession0: inSession0},
-		SendSAS:     sendSAS,
-		Verify:      winsession.VerifyLocalAccount,
-		Firewall:    winsession.RemoteFirewall(),
-		Logger:      logger,
+		Store:               store,
+		Agent:               agent,
+		UserHelper:          userHelper,
+		FocusHelper:         focusHelper,
+		Locker:              winsession.ConsoleSessionLocker{FromSession0: inSession0},
+		SendSAS:             sendSAS,
+		Verify:              winsession.VerifyLocalAccount,
+		Firewall:            winsession.RemoteFirewall(),
+		Logger:              logger,
+		GammaRestartPending: winsession.GammaRestartPending,
 		OverlayAddr: func() (netip.Addr, bool) {
 			r := meshRunnerOf(source)
 			if r == nil {

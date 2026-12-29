@@ -137,7 +137,9 @@
     "opening": "Opening remote login…",
     "agentBusy": "The local file agent is busy. Finish the current file operation and try again.",
     "agentTimeout": "The local agent did not respond in time. Try remote login again.",
-    "windowBusy": "The remote window is not responding yet. Try again shortly."
+    "windowBusy": "The remote window is not responding yet. Try again shortly.",
+    "winBusy": "High frame rate remote control works with one Windows computer at a time. End the current session first.",
+    "macBusy": "Remote login works with one Mac at a time. End the current session first."
   },
   "assist": {
     "secureConnectionHint": "A secure connection to the other device could not be established. Try again shortly and wait for their approval.",

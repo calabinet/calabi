@@ -46,6 +46,16 @@ func TestRDPPreparationUsesAuthenticatedMeshIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, "RDP identity", func() bool { _, err := c.resolveRDP(key.String()); return err == nil })
+	// Listing never probes, and the explicit probe accepts only the requested
+	// peer identity and port. No file listener must not block an ordinary login.
+	for _, device := range []string{key.String(), missing.String(), other.String()} {
+		if code, reply := post("switch", map[string]any{"device_key": device, "port": 3389}); code != 200 || reply["disabled"] != false {
+			t.Fatalf("switch without a discovery session = %d %v", code, reply)
+		}
+	}
+	if code, _ := post("switch", map[string]any{"device_key": key.String(), "port": 3389, "host": "127.0.0.1"}); code != 400 {
+		t.Fatalf("probe accepted a caller-selected host: %d", code)
+	}
 	for _, forbidden := range []string{other.String(), missing.String(), linux.String(), "100.64.0.8", "unregistered"} {
 		if code, _ := post("prepare", map[string]any{"device_key": forbidden}); code != 403 {
 			t.Errorf("forbidden target %q = %d", forbidden, code)

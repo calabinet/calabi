@@ -1,6 +1,7 @@
 {
   "title": "远程登录 · {{name}}",
   "connecting": "正在连接 {{name}}…",
+  "networkStalled": "{{name}} 暂时没有响应，网络可能不稳定。",
   "reconnecting": "与 {{name}} 的连接中断，正在重新连接…",
   "waking": "正在连接，Mac 的屏幕唤醒可能要几秒。",
   "stepDesktop": "正在接入桌面…已等待 {{s}} 秒",
@@ -60,7 +61,7 @@
   "codes": {
     "offline": "连不上这台 Mac，请确认它已开机并在线。",
     "timeout": "Mac 没有及时回应。",
-    "busy": "这台电脑上已经有一个远程会话。",
+    "busy": "这台电脑上已有一个同类远程会话，或对方正被其他设备控制。请先结束那个会话再试。",
     "bad_request": "请求没有被识别。",
     "protocol": "连接中断，请重试。",
     "too_slow": "网络太慢，跟不上，请重试。",
@@ -95,6 +96,8 @@
     "switchTo": "切换到此会话",
     "resolution": "分辨率",
     "follow": "跟随窗口",
+    "hostOwn": "对方原来的设置",
+    "hostScreenHint": "对方没有虚拟屏，选择后会直接改对方显示器的分辨率和缩放，结束远程时恢复。对方的窗口和桌面图标可能会重新排列。",
     "resolutionHint": "画面按窗口大小等比显示；较大的分辨率在小窗口里会缩小。",
     "resolutionFailed": "无法切换分辨率。",
     "scale": "缩放",
@@ -130,6 +133,7 @@
     "logsEmpty": "暂无诊断日志"
   },
   "playAudio": "在此设备播放远程声音",
+  "playAudioNote": "声音只在此设备播放，那台电脑在远程期间不出声，断开后恢复。",
   "audio": {
     "notMuted": "这台 Mac 的扬声器无法静音，声音会在两边同时播放。",
     "unsupported": "这台 Mac 的系统低于 macOS 13，不能传送声音。",
@@ -164,6 +168,11 @@
   },
   "settings": {
     "enableTitle": "允许远程控制此 Mac",
+    "privacyLimit": {
+      "restart": "请重启这台电脑。重启前，远程时的隐私屏遮不住开始菜单、右键菜单和鼠标等内容。",
+      "hdr": "上次远程时，因为显示器开着 HDR，隐私屏没能完全遮住画面。关闭 HDR 后可以完全遮住。",
+      "unsupported": "上次远程时，隐私屏没能完全遮住画面：这台电脑的显卡或显示器不支持。开始菜单、右键菜单和鼠标等内容可能会露出来。"
+    },
     "enableHelp": "开启后，你的其他 Calabi 设备可用本机 macOS 账号密码远程控制这台 Mac；远程期间本机屏幕自动遮黑并拦截本地键鼠，断开后自动锁屏。",
     "permsReady": "✓ 系统权限已就绪",
     "permsReadyToEnable": "✓ 所需系统权限已就绪，现在可以重新开启上方开关",
@@ -214,6 +223,11 @@
       "switchedOff": "会话已结束：那台 Windows 已关闭高帧远程控制。",
       "serviceRestarted": "会话已结束：那台 Windows 上的远程服务已停止或正在更新，请稍后重新连接。"
     },
+    "privacyExposed": {
+      "restart": "对方屏幕没有完全遮住，开始菜单、右键菜单和鼠标等内容可能被现场的人看到。重启对方电脑后可以完全遮住。",
+      "hdr": "对方屏幕没有完全遮住，开始菜单、右键菜单和鼠标等内容可能被现场的人看到。请在对方电脑上关闭 HDR，再重新连接。",
+      "unsupported": "对方屏幕没有完全遮住，开始菜单、右键菜单和鼠标等内容可能被现场的人看到。对方的显卡或显示器不支持完全遮住。"
+    },
     "privacyLockWarning": "警告：隐私会话结束时未能确认远端 Windows 已完成锁屏，请检查该设备现场安全。",
     "privacyLockTimeout": "警告：等待远端 Windows 隐私锁屏确认超时，无法确认目标设备是否已锁屏，请检查该设备现场安全。",
     "disconnectingPrivacy": "正在锁屏并结束隐私会话…",
@@ -221,6 +235,7 @@
       "no_display": "远端 Windows 当前未检测到可用显示器（或物理屏已断电），无虚拟屏驱动时无法采集画面。",
       "capture_unavailable": "未能获取远端 Windows 画面，请检查显卡驱动或显示器连接。",
       "display_switch_failed": "未能确认目标显示器的画面，正在等待可用画面。",
+      "display_mode_failed": "没能更改对方显示器的分辨率，已保持原样。",
       "sas_unavailable": "当前被控端不支持安全注意序列（Ctrl+Alt+Del），请确认以系统服务模式运行。",
       "sas_failed": "发送 Ctrl+Alt+Del 失败，请检查目标 Windows 组策略（SoftwareSASGeneration）。",
       "lock_failed": "远端锁屏失败，请检查目标设备状态。",
@@ -230,6 +245,8 @@
     },
     "systemActions": "系统快捷键",
     "steps": { "connected": "已连接电脑", "signin": "登录 Windows", "resize": "按本机屏幕调整画面", "open": "进入桌面", "hint": "通常需要十几秒，请稍候。" },
+    "screenRefreshShort": "对方显示器只有 {{got}} Hz，画面达不到 {{asked}} 帧。",
+    "screenScaleFailed": "没能把对方显示器的缩放改成 {{asked}}%。",
     "refreshUnknown": "无法确认虚拟屏实际刷新率，目标为 {{asked}} Hz。",
     "scaleUnknown": "无法确认虚拟屏实际缩放比例，目标为 {{asked}}%。",
     "scaleMismatch": "虚拟屏实际缩放为 {{got}}%，目标为 {{asked}}%。",
@@ -240,11 +257,12 @@
     "actionLock": "锁屏",
     "macAsCtrl": "按 Mac 习惯用键（⌘ → Ctrl）",
     "macAsCtrlOnHint": "开：⌘+C/V/X/A/Z/S 等按 Windows Ctrl 习惯生效，⌘+⇧+Z 重做，⌘+Q 关闭窗口，⌥+方向键按词移动。",
+    "officeMacAsCtrlOnHint": "开：⌘+C/V/X/A/Z/F/S 按 Windows 的 Ctrl 快捷键生效，⌘+⇧+Z 重做。",
     "macAsCtrlOffHint": "关：按键按物理键位原样透传到 Windows。",
     "unlockFailed": "未能自动解锁，请在画面中手动输入密码或 PIN 登录。",
     "settings": {
       "enableTitle": "允许高帧远程控制此 Windows",
-      "enableHelp": "开启后，你的其他 Calabi 设备可通过自建视频流低延迟控制此 Windows（支持 Windows 家庭版、HEVC 硬编、UAC/锁屏及可选物理屏隐私黑屏）。",
+      "enableHelp": "开启后，你的其他 Calabi 设备可通过自建视频流低延迟控制此 Windows（支持 Windows 家庭版、HEVC 硬编、UAC/锁屏及可选物理屏隐私黑屏）。远程期间本机不出声，断开后恢复。",
       "stateListening": "已就绪",
       "stateWaiting": "等待组网就绪",
       "stateActive": "远程控制中",

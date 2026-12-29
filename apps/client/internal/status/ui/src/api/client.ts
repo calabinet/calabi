@@ -635,6 +635,8 @@ export interface WinRemoteStatus {
   last_end?: string;
   last_end_at?: number;
   problem?: string;
+  // Why privacy cannot hide this PC's screens completely: "restart", "hdr" or "unsupported".
+  privacy_limit?: string;
 }
 
 // /v1/console/state — see the daemon's internal/status/console_unlock.go.

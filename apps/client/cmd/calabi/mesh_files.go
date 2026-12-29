@@ -553,7 +553,7 @@ func (d *desktopFileAgent) handle(a fileAction) (any, error) {
 		}
 		return assistance.Reply{State: "unavailable"}, nil
 	}
-	if a.Action == "rdp_target" || a.Action == "rdp_history" || a.Action == "rdp_record" || a.Action == "rdp_preview" {
+	if a.Action == "rdp_switch" || a.Action == "rdp_target" || a.Action == "rdp_history" || a.Action == "rdp_record" || a.Action == "rdp_preview" {
 		return d.rdpProfileAction(a)
 	}
 	if (runtime.GOOS == "windows" || runtime.GOOS == "darwin") && (a.Action == "ssh_target" || a.Action == "ssh_history" || a.Action == "ssh_record" || a.Action == "ssh_preview") {

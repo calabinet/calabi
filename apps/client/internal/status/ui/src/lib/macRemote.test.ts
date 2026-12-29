@@ -218,4 +218,7 @@ test("Windows display warnings distinguish pending, unreadable, mismatched and r
     { key: "scaleMismatch", asked: 150, got: 125 },
   ]);
   assert.deepEqual(displayWarnings({ ...asked, refresh_hz: 119, actual_scale: 150 }), []);
+  assert.deepEqual(displayWarnings({ ...asked, virtual: false, refresh_hz: 60, actual_scale: 0 }).map(x => x.key),
+    ["screenRefreshShort", "screenScaleFailed"]);
+  assert.deepEqual(displayWarnings({ virtual: false, requested_hz: 0, refresh_hz: 0, requested_scale: 0, actual_scale: 0 }), []);
 });

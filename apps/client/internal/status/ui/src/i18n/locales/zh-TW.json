@@ -137,7 +137,9 @@
     "opening": "正在開啟遠端登入…",
     "agentBusy": "本機檔案操作正在處理中，請完成目前操作後重試遠端登入。",
     "agentTimeout": "本機代理回應逾時，請重試遠端登入。",
-    "windowBusy": "遠端視窗尚未回應，請稍後重試。"
+    "windowBusy": "遠端視窗尚未回應，請稍後重試。",
+    "winBusy": "高幀遠端一次只能連線一台 Windows，請先結束目前的高幀遠端。",
+    "macBusy": "一次只能遠端一台 Mac，請先結束目前的 Mac 遠端。"
   },
   "assist": {
     "secureConnectionHint": "無法與對方裝置建立安全連線。請稍後重試，並等待對方同意。",

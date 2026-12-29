@@ -48,6 +48,9 @@ type Deps struct {
 	Firewall func(ctx context.Context, open bool) error
 	Listen   func(addr string) (net.Listener, error)
 	Logger   *slog.Logger
+	// GammaRestartPending reports that Windows has yet to read the setting that lets a privacy
+	// session black the screens at the video card, which takes a restart. nil means it never is.
+	GammaRestartPending func() bool
 
 	// Port overrides the default 17404 port; tests use 0.
 	Port *int
@@ -77,6 +80,9 @@ type Status struct {
 	LastEnd           string          `json:"last_end,omitempty"`
 	LastEndAt         int64           `json:"last_end_at,omitempty"`
 	Problem           string          `json:"problem,omitempty"`
+	// PrivacyLimit is why a privacy session cannot hide these screens completely: "restart"
+	// (needed first), or what the last one ran into, "hdr" or "unsupported".
+	PrivacyLimit string `json:"privacy_limit,omitempty"`
 }
 
 // Manager owns the 17404/TCP listener and enforces at most one active unattended session.
@@ -92,9 +98,11 @@ type Manager struct {
 	shutdown chan struct{}
 	lastEnd  string
 	lastEndT int64
-	problem  string
-	stopped  bool
-	badTries []time.Time
+	// privacyLimit is what the last privacy session reported.
+	privacyLimit string
+	problem      string
+	stopped      bool
+	badTries     []time.Time
 }
 
 // NewManager creates a Windows native remote-control session manager.
@@ -241,6 +249,7 @@ func (m *Manager) ListenAddr() string {
 
 // Status returns a snapshot of the host's current remote-control state.
 func (m *Manager) Status() Status {
+	restart := m.gammaRestartPending()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	st := Status{
@@ -250,6 +259,11 @@ func (m *Manager) Status() Status {
 		LastEnd:   m.lastEnd,
 		LastEndAt: m.lastEndT,
 		Problem:   m.problem,
+	}
+	if restart {
+		st.PrivacyLimit = "restart"
+	} else if m.privacyLimit != "restart" {
+		st.PrivacyLimit = m.privacyLimit
 	}
 	if !st.Supported {
 		st.UnsupportedReason = "calabi-win-remote-host.exe not found"
@@ -276,6 +290,10 @@ func (m *Manager) Status() Status {
 		st.State = "waiting-network"
 	}
 	return st
+}
+
+func (m *Manager) gammaRestartPending() bool {
+	return m.d.GammaRestartPending != nil && m.d.GammaRestartPending()
 }
 
 // Run polls for overlay IP changes until ctx is cancelled, binding/rebinding the listener.

@@ -137,7 +137,9 @@
     "opening": "Ouverture de la connexion distante…",
     "agentBusy": "L’agent de fichiers local est occupé. Terminez l’opération en cours, puis réessayez.",
     "agentTimeout": "L’agent local n’a pas répondu à temps. Réessayez la connexion distante.",
-    "windowBusy": "La fenêtre distante ne répond pas encore. Réessayez dans un instant."
+    "windowBusy": "La fenêtre distante ne répond pas encore. Réessayez dans un instant.",
+    "winBusy": "Le contrôle à distance haute fluidité ne prend qu’un ordinateur Windows à la fois. Terminez d’abord la session en cours.",
+    "macBusy": "La connexion distante ne prend qu’un Mac à la fois. Terminez d’abord la session en cours."
   },
   "assist": {
     "secureConnectionHint": "Impossible d’établir une connexion sécurisée avec l’autre appareil. Réessayez dans un instant et attendez son accord.",

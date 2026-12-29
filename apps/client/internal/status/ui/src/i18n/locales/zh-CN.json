@@ -137,7 +137,9 @@
     "opening": "正在打开远程登录…",
     "agentBusy": "本地文件操作正在处理中，请完成当前操作后重试远程登录。",
     "agentTimeout": "本地代理响应超时，请重试远程登录。",
-    "windowBusy": "远程窗口暂未响应，请稍后重试。"
+    "windowBusy": "远程窗口暂未响应，请稍后重试。",
+    "winBusy": "高帧远程一次只能连接一台 Windows，请先结束当前的高帧远程。",
+    "macBusy": "一次只能远程一台 Mac，请先结束当前的 Mac 远程。"
   },
   "assist": {
     "secureConnectionHint": "未能与对方建立安全连接。请稍后重新发起协助，等待对方同意。",
