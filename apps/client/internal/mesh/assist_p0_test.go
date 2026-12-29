@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"golang.zx2c4.com/wireguard/tun/tuntest"
 )
 
 // Real WireGuard IP payload, with a UDP/IPv4 header and optional UDP checksum omitted.
@@ -237,6 +239,41 @@ func assistPair(t *testing.T, path string) *probeBusinessPair {
 		}
 	}
 	// Warm the transport before recording per-direction path counters.
-	p.transmit(t)
+	p.settle(t)
 	return p
+}
+
+// settle returns once packets cross reliably both ways. A packet sent while the
+// two sides are still completing their first handshakes can be lost, as on any
+// network, and the callers send each of theirs only once.
+func (p *probeBusinessPair) settle(t *testing.T) {
+	t.Helper()
+	deadline := time.Now().Add(30 * time.Second)
+	for streak := 0; streak < 20; {
+		if time.Now().After(deadline) {
+			t.Fatal("the transport did not settle")
+		}
+		from := streak % 2
+		to := 1 - from
+		select {
+		case p.channels[from].Outbound <- tuntest.Ping(p.addresses[to], p.addresses[from]):
+		case <-time.After(3 * time.Second):
+			t.Fatal("warm-up TUN stalled")
+		}
+		select {
+		case <-p.channels[to].Inbound:
+			streak++
+		case <-time.After(time.Second):
+			streak = 0
+		}
+	}
+	// A packet held back by a slow handshake may still arrive; callers expect none.
+	for quiet := false; !quiet; {
+		select {
+		case <-p.channels[0].Inbound:
+		case <-p.channels[1].Inbound:
+		case <-time.After(200 * time.Millisecond):
+			quiet = true
+		}
+	}
 }
